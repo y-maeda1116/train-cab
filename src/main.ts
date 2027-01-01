@@ -8,14 +8,11 @@ if (!root) {
 }
 mountApp(root);
 
+// 新しい版が届いても、あそんでいる途中では知らせない。画面を閉じた（隠した）ときに入れ替える
 registerServiceWorker(() => {
-  const banner = document.createElement('div');
-  banner.className = 'update-banner';
-  banner.setAttribute('role', 'status');
-  const reload = document.createElement('button');
-  reload.type = 'button';
-  reload.textContent = '再読み込み';
-  reload.addEventListener('click', () => location.reload());
-  banner.append('新しいバージョンがあります。', reload);
-  document.body.append(banner);
+  const reload = () => {
+    if (document.hidden) location.reload();
+  };
+  document.addEventListener('visibilitychange', reload);
+  reload();
 });

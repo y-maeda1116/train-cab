@@ -6,7 +6,7 @@
  */
 
 /** 保存キーの接頭辞。同じオリジンの他のアプリと衝突しないよう、アプリごとに固有にする */
-export const STORAGE_PREFIX = 'template-web-pwa:';
+export const STORAGE_PREFIX = 'train-cab:';
 
 export type Validator<T> = (value: unknown) => value is T;
 

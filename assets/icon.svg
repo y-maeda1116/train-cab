@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- アプリのアイコンの元絵。角丸なしの正方形で、大事な絵はまん中 80% に収める（maskable 用） -->
+  <rect width="512" height="512" fill="#7cc7ea"/>
+  <circle cx="392" cy="118" r="40" fill="#ffe27a"/>
+  <path d="M0 350q128-70 256-22t256-18v202H0z" fill="#9bcf6a"/>
+  <path d="M196 380h120l90 132H106z" fill="#b7a999"/>
+  <path d="M214 380h14l-46 132h-26zM284 380h14l58 132h-26z" fill="#eef2f5"/>
+  <rect x="136" y="96" width="240" height="300" rx="62" fill="#3f8fd0"/>
+  <path d="M136 290h240v44a62 62 0 0 1-62 62H198a62 62 0 0 1-62-62z" fill="#ffd35c"/>
+  <rect x="162" y="140" width="188" height="112" rx="26" fill="#fffdf6"/>
+  <rect x="174" y="152" width="164" height="88" rx="16" fill="#37474f"/>
+  <path d="M190 152h46l-34 88h-28v-72a16 16 0 0 1 16-16z" fill="#5d7480"/>
+  <circle cx="186" cy="322" r="21" fill="#fffdf6"/>
+  <circle cx="326" cy="322" r="21" fill="#fffdf6"/>
+  <path d="M222 322q34 30 68 0" fill="none" stroke="#37474f" stroke-width="11" stroke-linecap="round"/>
+  <rect x="196" y="112" width="120" height="14" rx="7" fill="#fffdf6"/>
+</svg>

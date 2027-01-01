@@ -5,6 +5,10 @@ const PORT = 4173;
 
 export default defineConfig({
   testDir: 'e2e',
+  // どのテストも独立しているので、同時に動かす
+  fullyParallel: true,
+  // GPU の無い環境では描くのが遅く、走り出すまでに時間がかかる
+  expect: { timeout: 15_000 },
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',

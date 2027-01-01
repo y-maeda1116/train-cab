@@ -1,9 +1,9 @@
 {
-  "name": "template-web-pwa",
+  "name": "train-cab",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "GitHub Pages で公開する静的サイト / PWA のテンプレート",
+  "description": "電車の運転席から走らせる、子ども向けのブラウザあそび (PWA)",
   "engines": {
     "node": ">=24"
   },
