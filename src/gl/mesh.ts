@@ -53,6 +53,60 @@ export class MeshBuilder {
     return this;
   }
 
+  /** 平らな多角形。頂点の回り方は気にせず、表の向き（outward）で指定する */
+  panel(points: readonly Point[], color: number, outward: Point, glow = 0): this {
+    const [a, b, c] = points;
+    if (!a || !b || !c) return this;
+    const u = [c[0] - a[0], c[1] - a[1], c[2] - a[2]] as const;
+    const v = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const;
+    const facing =
+      (u[1] * v[2] - u[2] * v[1]) * outward[0] +
+      (u[2] * v[0] - u[0] * v[2]) * outward[1] +
+      (u[0] * v[1] - u[1] * v[0]) * outward[2];
+    return this.polygon(facing >= 0 ? points : [...points].reverse(), color, glow);
+  }
+
+  /** ななめの梁。横の幅は x0〜x1、前後・上下は from から to へ（[y, z]）。thick は太さの半分 */
+  beam(
+    x0: number,
+    x1: number,
+    from: readonly [number, number],
+    to: readonly [number, number],
+    thick: number,
+    color: number,
+  ): this {
+    const [dy, dz] = [to[0] - from[0], to[1] - from[1]];
+    const length = Math.hypot(dy, dz) || 1;
+    const [ny, nz] = [(dz / length) * thick, (-dy / length) * thick];
+    const corner = (x: number, [y, z]: readonly [number, number], side: number): Point => [
+      x,
+      y + ny * side,
+      z + nz * side,
+    ];
+    for (const [x, out] of [[x0, -1], [x1, 1]] as const) {
+      this.panel([corner(x, from, -1), corner(x, to, -1), corner(x, to, 1), corner(x, from, 1)], color, [out, 0, 0]);
+    }
+    for (const side of [-1, 1]) {
+      this.panel(
+        [corner(x0, from, side), corner(x1, from, side), corner(x1, to, side), corner(x0, to, side)],
+        color,
+        [0, ny * side, nz * side],
+      );
+    }
+    return this;
+  }
+
+  /** z0〜z1 にある頂点を暗くする（トンネルの中の線路など） */
+  darken(amount: number, z0 = -Infinity, z1 = Infinity): this {
+    for (let i = 0; i < this.positions.length / 3; i++) {
+      const z = this.positions[i * 3 + 2] ?? 0;
+      if (z < z0 || z > z1) continue;
+      const at = i * 4;
+      this.colors.splice(at, 3, ...this.colors.slice(at, at + 3).map((value) => value * amount));
+    }
+    return this;
+  }
+
   /** 地面のような、上を向いた四角 */
   floor(x0: number, x1: number, y: number, z0: number, z1: number, color: number, segments = 1): this {
     for (let i = 0; i < segments; i++) {

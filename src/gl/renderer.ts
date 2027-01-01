@@ -16,6 +16,7 @@ layout(location = 2) in vec4 aColor;
 uniform vec4 uBend[${BEND_SAMPLES}];
 uniform vec3 uOffset;   // 置く場所 (右, 上, 前)
 uniform vec2 uYaw;      // 向き (cos, sin)
+uniform vec2 uPitch;    // 前の端を持ち上げる角度 (cos, sin)
 uniform vec3 uCamera;   // 目の位置 (右, 上) と、地平線の高さ
 uniform vec4 uProjection;
 uniform vec2 uFogRange;
@@ -37,10 +38,15 @@ vec2 bend(float d) {
 }
 
 void main() {
+  vec3 local = vec3(
+    aPosition.x,
+    aPosition.y * uPitch.x + aPosition.z * uPitch.y,
+    aPosition.z * uPitch.x - aPosition.y * uPitch.y
+  );
   vec3 p = vec3(
-    aPosition.x * uYaw.x - aPosition.z * uYaw.y,
-    aPosition.y,
-    aPosition.x * uYaw.y + aPosition.z * uYaw.x
+    local.x * uYaw.x - local.z * uYaw.y,
+    local.y,
+    local.x * uYaw.y + local.z * uYaw.x
   ) + uOffset;
   p.xy += bend(p.z) * uWorld;
   p.xy -= uCamera.xy * uWorld;
@@ -103,13 +109,14 @@ export class Renderer {
     this.gl = gl;
     this.program = this.link();
     for (const name of [
-      'uBend', 'uOffset', 'uYaw', 'uCamera', 'uProjection', 'uFogRange', 'uFogColor', 'uSun', 'uWorld',
+      'uBend', 'uOffset', 'uYaw', 'uPitch', 'uCamera', 'uProjection', 'uFogRange', 'uFogColor', 'uSun', 'uWorld',
     ]) {
       this.uniforms.set(name, gl.getUniformLocation(this.program, name));
     }
     gl.useProgram(this.program);
     gl.enable(gl.DEPTH_TEST);
     gl.cullFace(gl.BACK);
+    gl.uniform2f(this.at('uPitch'), 1, 0);
   }
 
   private link(): WebGLProgram {
@@ -189,6 +196,15 @@ export class Renderer {
     gl.enable(gl.CULL_FACE);
     gl.uniform1f(this.at('uWorld'), 1);
     gl.uniform2f(this.at('uYaw'), 1, 0);
+  }
+
+  /** 動くもの。x・y は線路からの位置、ahead は電車からの距離、pitch は前の端を持ち上げる角度 */
+  drawAt(mesh: Mesh, x: number, y: number, ahead: number, pitch = 0): void {
+    const { gl } = this;
+    gl.uniform2f(this.at('uPitch'), Math.cos(pitch), Math.sin(pitch));
+    gl.uniform3f(this.at('uOffset'), x, y, ahead);
+    this.draw(mesh);
+    gl.uniform2f(this.at('uPitch'), 1, 0);
   }
 
   /** 線路に沿う景色。ahead は電車からの距離（m） */

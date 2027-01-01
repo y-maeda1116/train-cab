@@ -7,9 +7,15 @@ import {
   writeBendTable,
   type SceneryKind,
 } from './course';
+import { litLamp, type Crossing } from './crossing';
+import type { MeshBuilder } from './gl/mesh';
 import { Renderer, type Mesh } from './gl/renderer';
-import { buildScenery, buildTrack, VARIANTS } from './world/scenery';
+import { TRAIN_VARIANTS, type Oncoming } from './traffic';
+import { buildGateArm, buildLamps, GATES, SIGNALS } from './world/landmarks';
+import { buildScenery, buildTracks, SCENERY_KINDS, trackFor, type TrackKind } from './world/pieces';
+import { OTHER_TRACK } from './world/scenery';
 import { buildSky, HORIZON_COLOR } from './world/sky';
+import { buildTrain } from './world/train';
 
 /** 運転士の目の高さ（レールから） */
 const EYE_HEIGHT = 2.9;
@@ -29,28 +35,51 @@ export interface Pose {
   readonly heading: number;
   /** ゆれ（m） */
   readonly sway: number;
+  readonly crossing: Crossing;
+  readonly train: Oncoming | null;
+  /** トンネルの暗さ（0=外 〜 1=中） */
+  readonly dark: number;
 }
+
+/** 遮断機が上がっているときの角度（ラジアン） */
+const GATE_OPEN = 1.45;
 
 /** 窓の外の景色。最初に部品を全部作り、走っている間は並べ直すだけにする */
 export class Scene {
   private readonly renderer: Renderer;
-  private readonly track: Mesh;
   private readonly sky: Mesh;
-  private readonly scenery: Record<SceneryKind, readonly Mesh[]>;
+  private readonly tracks: ReadonlyMap<TrackKind, Mesh>;
+  private readonly scenery: ReadonlyMap<SceneryKind, readonly Mesh[]>;
+  private readonly trains: readonly Mesh[];
+  private readonly gateArm: Mesh;
+  private readonly lampsOff: Mesh;
+  private readonly lampsOn: readonly [Mesh, Mesh];
   private readonly bend = new Float32Array(BEND_SAMPLES * 4);
 
   constructor(gl: WebGL2RenderingContext) {
     const renderer = new Renderer(gl);
-    const variants = (kind: SceneryKind) =>
-      Array.from({ length: VARIANTS }, (_, i) => renderer.createMesh(buildScenery(kind, i).build()));
+    const upload = (builder: MeshBuilder) => renderer.createMesh(builder.build());
     this.renderer = renderer;
-    this.track = renderer.createMesh(buildTrack().build());
-    this.sky = renderer.createMesh(buildSky().build());
-    this.scenery = { town: variants('town'), field: variants('field'), forest: variants('forest') };
-    renderer.warmUp([this.track, ...Object.values(this.scenery).flat()]);
+    this.sky = upload(buildSky());
+    this.tracks = new Map(
+      Object.entries(buildTracks()).map(([kind, builder]) => [kind as TrackKind, upload(builder)]),
+    );
+    this.scenery = new Map(SCENERY_KINDS.map((kind) => [kind, buildScenery(kind).map(upload)]));
+    this.trains = Array.from({ length: TRAIN_VARIANTS }, (_, i) => upload(buildTrain(i)));
+    this.gateArm = upload(buildGateArm());
+    this.lampsOff = upload(buildLamps(null));
+    this.lampsOn = [upload(buildLamps(0)), upload(buildLamps(1))];
+    renderer.warmUp([
+      ...this.tracks.values(),
+      ...[...this.scenery.values()].flat(),
+      ...this.trains,
+      this.gateArm,
+      this.lampsOff,
+      ...this.lampsOn,
+    ]);
   }
 
-  render({ distance, heading, sway }: Pose): void {
+  render({ distance, heading, sway, crossing, train, dark }: Pose): void {
     const cos = Math.cos(heading);
     const sin = Math.sin(heading);
     writeBendTable(distance, this.bend);
@@ -58,7 +87,8 @@ export class Scene {
       bend: this.bend,
       sun: [SUN[0] * cos - SUN[2] * sin, SUN[1], SUN[0] * sin + SUN[2] * cos],
       fogColor: FOG_COLOR,
-      fogRange: [170, VIEW_DISTANCE - CHUNK_LENGTH],
+      // トンネルの中では、外の明るい霞が壁にかからないよう、遠くへ離す
+      fogRange: [170 + 150 * dark, VIEW_DISTANCE - CHUNK_LENGTH * (1 - dark)],
       eye: [sway, EYE_HEIGHT],
       horizon: HORIZON,
     });
@@ -69,9 +99,24 @@ export class Scene {
     // 手前から描く（奥の隠れた所を塗らずに済む）
     for (let index = first; index <= last; index++) {
       const ahead = index * CHUNK_LENGTH - distance;
-      this.renderer.drawAhead(this.track, ahead);
-      const mesh = this.scenery[sceneryAt(index)][variantAt(index, VARIANTS)];
-      if (mesh) this.renderer.drawAhead(mesh, ahead);
+      const kind = sceneryAt(index);
+      const track = this.tracks.get(trackFor(kind));
+      if (track) this.renderer.drawAhead(track, ahead);
+      const pieces = this.scenery.get(kind) ?? [];
+      const piece = pieces[variantAt(index, pieces.length)];
+      if (piece) this.renderer.drawAhead(piece, ahead);
+      if (kind === 'crossing') this.drawCrossing(ahead, crossing.index === index ? crossing : null);
     }
+
+    const body = train && this.trains[train.variant];
+    if (train && body) this.renderer.drawAt(body, OTHER_TRACK, 0, train.ahead);
+  }
+
+  /** 踏切の動くところ。active は鳴っているときの状態 */
+  private drawCrossing(ahead: number, active: Crossing | null): void {
+    const pitch = GATE_OPEN * (1 - (active?.lowered ?? 0));
+    for (const [x, y, z] of GATES) this.renderer.drawAt(this.gateArm, x, y, ahead + z, pitch);
+    const lamps = active ? this.lampsOn[litLamp(active)] : this.lampsOff;
+    for (const [x, y, z] of SIGNALS) this.renderer.drawAt(lamps, x, y, ahead + z);
   }
 }

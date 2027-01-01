@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   BEND_SAMPLES,
   BEND_STEP,
+  CHUNK_LENGTH,
   curvature,
+  placeAt,
+  PORTAL,
+  ROUTE_LENGTH,
   sceneryAt,
   VIEW_DISTANCE,
   variantAt,
   writeBendTable,
 } from '../src/course';
+import { SCENERY_KINDS } from '../src/world/pieces';
 
 const table = (s: number): Float32Array => {
   const out = new Float32Array(BEND_SAMPLES * 4);
@@ -48,11 +53,38 @@ describe('線路の形', () => {
 });
 
 describe('景色の並び', () => {
+  const around = Array.from({ length: ROUTE_LENGTH }, (_, i) => sceneryAt(i));
+
   it('どの種類も出てきて、最後まで行くと最初に戻る', () => {
-    const kinds = Array.from({ length: 55 }, (_, i) => sceneryAt(i));
-    expect(new Set(kinds)).toEqual(new Set(['town', 'field', 'forest']));
-    expect(sceneryAt(55)).toBe(sceneryAt(0));
-    expect(sceneryAt(-1)).toBe(sceneryAt(54));
+    expect(new Set(around)).toEqual(new Set(SCENERY_KINDS));
+    expect(sceneryAt(ROUTE_LENGTH)).toBe(sceneryAt(0));
+    expect(sceneryAt(-1)).toBe(sceneryAt(ROUTE_LENGTH - 1));
+  });
+
+  it('トンネルと鉄橋は、入口で始まり出口で終わる', () => {
+    for (const [inside, enter, leave] of [
+      ['tunnel', 'tunnelIn', 'tunnelOut'],
+      ['bridge', 'bridgeIn', 'bridgeOut'],
+    ] as const) {
+      around.forEach((kind, i) => {
+        if (kind === enter) expect([inside, leave]).toContain(sceneryAt(i + 1));
+        if (kind === inside) {
+          expect([inside, enter]).toContain(sceneryAt(i - 1));
+          expect([inside, leave]).toContain(sceneryAt(i + 1));
+        }
+        if (kind === leave) expect([inside, enter]).toContain(sceneryAt(i - 1));
+      });
+    }
+  });
+
+  it('トンネルの口を通ったところで、場所が変わる', () => {
+    const portal = around.indexOf('tunnelIn') * CHUNK_LENGTH + PORTAL;
+    expect(placeAt(portal - 0.1)).toBe('open');
+    expect(placeAt(portal)).toBe('tunnel');
+    const exit = around.indexOf('tunnelOut') * CHUNK_LENGTH + PORTAL;
+    expect(placeAt(exit - 0.1)).toBe('tunnel');
+    expect(placeAt(exit)).toBe('open');
+    expect(placeAt(around.indexOf('bridge') * CHUNK_LENGTH + 1)).toBe('bridge');
   });
 
   it('見た目の番号は範囲に収まり、同じ場所ならいつも同じ', () => {

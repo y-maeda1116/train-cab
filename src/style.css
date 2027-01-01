@@ -82,6 +82,21 @@ body {
   box-shadow: 0 -3px 0 #59686f;
 }
 
+/* トンネルの中では、運転台も少し暗くする */
+.desk::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #1d2b3a;
+  opacity: 0;
+  transition: opacity 0.6s;
+  pointer-events: none;
+}
+
+.inside .desk::before {
+  opacity: 0.45;
+}
+
 /* 警笛 */
 .cab .horn {
   width: clamp(5.5rem, 25vmin, 11rem);
