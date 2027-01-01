@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { MAX_SPEED, stepSpeed } from '../src/drive';
+import { MAX_SPEED, stepSpeed, stoppingDistance } from '../src/drive';
 
 const run = (speed: number, lever: number, seconds: number): number => {
   for (let t = 0; t < seconds; t += 1 / 60) speed = stepSpeed(speed, lever, 1 / 60);
@@ -19,6 +19,13 @@ describe('stepSpeed', () => {
 
   it('レバーを下げると、いちばん速いときからでも 7 秒以内に、ぴたりと止まる', () => {
     expect(run(MAX_SPEED, 0, 7)).toBe(0);
+  });
+
+  it('止まるまでの距離は、速いほど長い', () => {
+    expect(stoppingDistance(0)).toBe(0);
+    expect(stoppingDistance(5)).toBeGreaterThan(1);
+    expect(stoppingDistance(MAX_SPEED)).toBeGreaterThan(stoppingDistance(10));
+    expect(stoppingDistance(MAX_SPEED)).toBeLessThan(80);
   });
 
   it('どんな値でも、速さは 0 〜 MAX_SPEED に収まり、目標を行き過ぎない', () => {

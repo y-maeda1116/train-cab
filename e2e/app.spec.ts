@@ -13,10 +13,19 @@ test.use({ hasTouch: true, isMobile: true, viewport: SCREENS['スマホ 横'] })
 
 const lever = (page: Page): Locator => page.getByRole('slider', { name: 'レバー' });
 const horn = (page: Page): Locator => page.getByRole('button', { name: 'けいてき' });
+const home = (page: Page): Locator => page.getByRole('button', { name: 'はじめに もどる' });
 const sound = (page: Page): Locator => page.getByRole('button', { name: 'おとを けす' });
 
 const speed = async (page: Page): Promise<number> =>
   Number(await page.getByRole('meter', { name: 'はやさ' }).getAttribute('aria-valuenow'));
+
+type Mode = 'うんてん' | 'えきに とまる';
+
+/** 開いて、モードを選ぶ */
+async function open(page: Page, mode: Mode = 'うんてん'): Promise<void> {
+  await page.goto('./');
+  await page.getByRole('button', { name: mode }).tap();
+}
 
 async function boxOf(target: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
   const box = await target.boundingBox();
@@ -40,8 +49,8 @@ for (const [name, viewport] of Object.entries(SCREENS)) {
     test.use({ viewport });
 
     test('ボタンが大きく、画面からはみ出さず、重ならない', async ({ page }) => {
-      await page.goto('./');
-      const boxes = [await boxOf(lever(page)), await boxOf(horn(page)), await boxOf(sound(page))];
+      await open(page);
+      const boxes = [await boxOf(lever(page)), await boxOf(horn(page)), await boxOf(sound(page)), await boxOf(home(page))];
       for (const box of boxes) {
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.y).toBeGreaterThanOrEqual(0);
@@ -58,8 +67,21 @@ for (const [name, viewport] of Object.entries(SCREENS)) {
       }
     });
 
-    test('レバーを触ると走り出し、もう一度押すと止まる', async ({ page }) => {
+    test('モードを選ぶボタンが大きく、画面からはみ出さず、重ならない', async ({ page }) => {
       await page.goto('./');
+      const first = await boxOf(page.getByRole('button', { name: 'うんてん' }));
+      const second = await boxOf(page.getByRole('button', { name: 'えきに とまる' }));
+      for (const box of [first, second]) {
+        expect(Math.min(box.x, box.y)).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(110);
+      }
+      expect(first.x + first.width <= second.x || first.y + first.height <= second.y).toBe(true);
+    });
+
+    test('レバーを触ると走り出し、もう一度押すと止まる', async ({ page }) => {
+      await open(page);
       expect(await speed(page)).toBe(0);
 
       await tapLever(page, 0.14);
@@ -102,7 +124,7 @@ async function difference(page: Page, a: Buffer, b: Buffer): Promise<number> {
 test('走ると景色が流れ、止まっている間は動かない', async ({ page }) => {
   // 窓に重なる「上へ」の合図の動きを止めて、景色だけを比べる
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('./');
+  await open(page);
   const view = page.locator('.window');
   await page.waitForTimeout(300);
   const before = await view.screenshot();
@@ -117,7 +139,7 @@ test('走ると景色が流れ、止まっている間は動かない', async ({
 });
 
 test('レバーを持ったまま、別の指や手のひらが当たっても、レバーは動かない', async ({ page }) => {
-  await page.goto('./');
+  await open(page);
   const client = await page.context().newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number; id: number }[]) =>
     client.send('Input.dispatchTouchEvent', { type, touchPoints: points });
@@ -152,7 +174,7 @@ test('エラーと CSP 違反が無く、外部と通信しない', async ({ pag
     if (!request.url().startsWith(baseURL ?? '')) outside.push(request.url());
   });
 
-  await page.goto('./');
+  await open(page);
   await page.evaluate(() => navigator.serviceWorker.ready);
   await tapLever(page, 0.9);
   await horn(page).tap();
@@ -165,13 +187,42 @@ test('エラーと CSP 違反が無く、外部と通信しない', async ({ pag
 });
 
 test('電波がなくても、開き直して遊べる', async ({ page, context }) => {
-  await page.goto('./');
+  await open(page);
   // Service Worker がページを制御し、事前キャッシュが終わるまで待つ
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 
   await context.setOffline(true);
   await page.reload();
+  await page.getByRole('button', { name: 'うんてん' }).tap();
 
   await tapLever(page, 0.9);
   await expect.poll(() => speed(page)).toBeGreaterThan(10);
+});
+
+test('えきにとまる: レバーを上げたままでも駅に着き、ドアが開いて、また出発できる', async ({ page }) => {
+  // 駅まで走るので、描くのが遅い環境では時間がかかる
+  test.setTimeout(150_000);
+  await open(page, 'えきに とまる');
+  await expect(page.getByText('つぎは まちのえき')).toBeVisible();
+
+  await tapLever(page, 0.95);
+  await expect(page.getByText('とうちゃく')).toBeVisible({ timeout: 90_000 });
+  expect(await speed(page)).toBe(0);
+  await expect(lever(page)).toHaveAttribute('aria-valuenow', '0');
+
+  await expect(page.getByText('でんしゃが でるよ')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('つぎは もりのえき')).toBeVisible({ timeout: 30_000 });
+  await tapLever(page, 0.95);
+  await expect.poll(() => speed(page)).toBeGreaterThan(5);
+});
+
+test('はじめに戻って、別のモードを選べる', async ({ page }) => {
+  await open(page);
+  await tapLever(page, 0.9);
+  await expect.poll(() => speed(page)).toBeGreaterThan(10);
+
+  await home(page).tap();
+  await page.getByRole('button', { name: 'えきに とまる' }).tap();
+  await expect(page.getByText('つぎは まちのえき')).toBeVisible();
+  await expect.poll(() => speed(page)).toBe(0);
 });

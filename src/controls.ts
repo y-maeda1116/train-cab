@@ -12,6 +12,8 @@ const KEY_STEP = 0.2;
 
 export interface Lever {
   readonly value: number;
+  /** レバーを「とまる」に戻す。持っている指も、いったん離したことにする */
+  reset(): void;
 }
 
 /** slot の上下の端の間を、レバーの 0〜1 とする */
@@ -67,6 +69,11 @@ export function bindLever(slot: HTMLElement, onChange: (value: number) => void):
   return {
     get value() {
       return value;
+    },
+    reset() {
+      pointer = null;
+      grip = null;
+      set(0);
     },
   };
 }

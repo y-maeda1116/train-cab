@@ -123,9 +123,9 @@ function addCar(m: MeshBuilder, x: number, z: number, color: number): void {
   for (const dx of [-1.3, 1.3]) m.box(x + dx - 0.35, x + dx + 0.35, GROUND + 0.05, GROUND + 0.7, z - 0.92, z + 0.92, BLACK);
 }
 
-/** 手をふる人。size は背の高さ（m） */
-function addPerson(m: MeshBuilder, x: number, z: number, size: number, shirt: number): void {
-  const y = GROUND + 0.05;
+/** 手をふる人。size は背の高さ（m）、floor は足もとの高さ */
+export function addPerson(m: MeshBuilder, x: number, z: number, size: number, shirt: number, floor = GROUND + 0.05): void {
+  const y = floor;
   m.tube(x, z, y, y + size * 0.42, size * 0.09, size * 0.1, 0x4a5d78, 5);
   m.tube(x, z, y + size * 0.4, y + size * 0.76, size * 0.15, size * 0.11, shirt, 6);
   m.blob(x, y + size * 0.88, z, size * 0.13, 0xf3cba5);

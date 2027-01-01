@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountApp } from '../src/app';
+import { createMenu } from '../src/menu';
 import { STORAGE_PREFIX } from '../src/storage';
 
 function mount(): HTMLElement {
@@ -38,6 +39,8 @@ describe('mountApp', () => {
   });
 
   it('画面に出す文字は、ひらがなだけ', () => {
-    expect(mount().textContent).toMatch(/^[\p{Script=Hiragana}。、\s]+$/u);
+    const shown = mount().textContent + createMenu(() => undefined).root.textContent;
+    expect(shown).toContain('えきに とまる');
+    expect(shown).toMatch(/^[\p{Script=Hiragana}。、\s]+$/u);
   });
 });

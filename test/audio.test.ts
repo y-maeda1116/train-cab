@@ -21,6 +21,8 @@ describe('TrainAudio', () => {
       audio.update({ speed: 10, power: 1, joints: 1, place: 'tunnel', passing: 1 });
       audio.bell(1, 10);
       audio.hiss();
+      audio.announce('bell', false);
+      audio.hush();
       audio.setMuted(true);
       audio.suspend();
       audio.resume();

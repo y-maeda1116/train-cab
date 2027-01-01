@@ -1,6 +1,7 @@
 import {
   BEND_SAMPLES,
   CHUNK_LENGTH,
+  platformAt,
   sceneryAt,
   VIEW_DISTANCE,
   variantAt,
@@ -14,6 +15,7 @@ import { TRAIN_VARIANTS, type Oncoming } from './traffic';
 import { buildGateArm, buildLamps, GATES, SIGNALS } from './world/landmarks';
 import { buildScenery, buildTracks, SCENERY_KINDS, trackFor, type TrackKind } from './world/pieces';
 import { OTHER_TRACK } from './world/scenery';
+import { buildPlatforms } from './world/station';
 import { buildSky, HORIZON_COLOR } from './world/sky';
 import { buildTrain } from './world/train';
 
@@ -50,6 +52,7 @@ export class Scene {
   private readonly sky: Mesh;
   private readonly tracks: ReadonlyMap<TrackKind, Mesh>;
   private readonly scenery: ReadonlyMap<SceneryKind, readonly Mesh[]>;
+  private readonly platforms: readonly Mesh[];
   private readonly trains: readonly Mesh[];
   private readonly gateArm: Mesh;
   private readonly lampsOff: Mesh;
@@ -65,6 +68,7 @@ export class Scene {
       Object.entries(buildTracks()).map(([kind, builder]) => [kind as TrackKind, upload(builder)]),
     );
     this.scenery = new Map(SCENERY_KINDS.map((kind) => [kind, buildScenery(kind).map(upload)]));
+    this.platforms = buildPlatforms().map(upload);
     this.trains = Array.from({ length: TRAIN_VARIANTS }, (_, i) => upload(buildTrain(i)));
     this.gateArm = upload(buildGateArm());
     this.lampsOff = upload(buildLamps(null));
@@ -72,6 +76,7 @@ export class Scene {
     renderer.warmUp([
       ...this.tracks.values(),
       ...[...this.scenery.values()].flat(),
+      ...this.platforms,
       ...this.trains,
       this.gateArm,
       this.lampsOff,
@@ -100,11 +105,15 @@ export class Scene {
     for (let index = first; index <= last; index++) {
       const ahead = index * CHUNK_LENGTH - distance;
       const kind = sceneryAt(index);
-      const track = this.tracks.get(trackFor(kind));
+      const platform = platformAt(index);
+      // ホームの上に架線柱が立たないようにする
+      const track = this.tracks.get(platform === null ? trackFor(kind) : 'plain');
       if (track) this.renderer.drawAhead(track, ahead);
       const pieces = this.scenery.get(kind) ?? [];
       const piece = pieces[variantAt(index, pieces.length)];
       if (piece) this.renderer.drawAhead(piece, ahead);
+      const stop = platform === null ? undefined : this.platforms[platform];
+      if (stop) this.renderer.drawAhead(stop, ahead);
       if (kind === 'crossing') this.drawCrossing(ahead, crossing.index === index ? crossing : null);
     }
 
