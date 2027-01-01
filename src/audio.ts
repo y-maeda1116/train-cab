@@ -1,0 +1,221 @@
+import { MAX_SPEED } from './drive';
+
+/**
+ * 音はすべてブラウザの中で作る（録音した音や、実在の鉄道のメロディは使わない）。
+ * ブラウザの決まりで、最初に画面を触るまでは鳴らせない。触ったときに unlock を呼ぶ。
+ */
+
+/** レールのつなぎ目の間隔（m） */
+const JOINT_SPACING = 25;
+/** 全体の音の大きさ。耳の近くで鳴らしても、うるさすぎず、割れない大きさにする */
+const VOLUME = 0.5;
+/** 1 両の中の車輪の位置（m）。つなぎ目を「ガタン、ゴトン」と越える */
+const WHEELS = [0, 2.1, 13.8, 15.9] as const;
+/** 警笛のいちばん短い長さ・長い長さ（秒）。押しっぱなしでも鳴り続けない */
+const HORN_MIN = 0.35;
+const HORN_MAX = 2.5;
+
+/** from から to へ進む間に越えた、レールのつなぎ目の数 */
+export function jointsCrossed(from: number, to: number): number {
+  return Math.max(0, Math.floor(to / JOINT_SPACING) - Math.floor(from / JOINT_SPACING));
+}
+
+interface Graph {
+  readonly context: AudioContext;
+  readonly master: GainNode;
+  readonly noise: AudioBuffer;
+  readonly motor: readonly OscillatorNode[];
+  readonly motorGain: GainNode;
+  readonly rollFilter: BiquadFilterNode;
+  readonly rollGain: GainNode;
+}
+
+function createNoise(context: AudioContext): AudioBuffer {
+  const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
+  let low = 0;
+  const samples = Float32Array.from({ length: buffer.length }, () => {
+    low = low * 0.96 + (Math.random() * 2 - 1) * 0.28;
+    return Math.max(-1, Math.min(1, low));
+  });
+  buffer.copyToChannel(samples, 0);
+  return buffer;
+}
+
+function createGraph(): Graph {
+  const context = new AudioContext();
+  const limiter = context.createDynamicsCompressor();
+  limiter.threshold.value = -14;
+  limiter.ratio.value = 8;
+  limiter.connect(context.destination);
+  const master = context.createGain();
+  master.connect(limiter);
+
+  const motorGain = context.createGain();
+  motorGain.gain.value = 0;
+  const motorFilter = context.createBiquadFilter();
+  motorFilter.type = 'lowpass';
+  motorFilter.frequency.value = 700;
+  motorFilter.connect(motorGain).connect(master);
+  const motor = (['sawtooth', 'triangle'] as const).map((type) => {
+    const oscillator = context.createOscillator();
+    oscillator.type = type;
+    oscillator.connect(motorFilter);
+    oscillator.start();
+    return oscillator;
+  });
+
+  const noise = createNoise(context);
+  const roll = context.createBufferSource();
+  roll.buffer = noise;
+  roll.loop = true;
+  const rollFilter = context.createBiquadFilter();
+  rollFilter.type = 'lowpass';
+  const rollGain = context.createGain();
+  rollGain.gain.value = 0;
+  roll.connect(rollFilter).connect(rollGain).connect(master);
+  roll.start();
+
+  return { context, master, noise, motor, motorGain, rollFilter, rollGain };
+}
+
+export class TrainAudio {
+  private graph: Graph | null = null;
+  private unavailable = false;
+  private muted: boolean;
+  private horn: { gain: GainNode; startedAt: number; oscillators: readonly OscillatorNode[] } | null = null;
+
+  constructor(muted: boolean) {
+    this.muted = muted;
+  }
+
+  /** 画面を触ったときに呼ぶ。何度呼んでもよい */
+  unlock(): void {
+    if (this.unavailable) return;
+    if (!this.graph) {
+      try {
+        this.graph = createGraph();
+        this.graph.master.gain.value = this.muted ? 0 : VOLUME;
+      } catch (err) {
+        // 音が出せない端末でも、あそべるようにする
+        this.unavailable = true;
+        console.warn('音を準備できませんでした', err);
+        return;
+      }
+    }
+    if (this.graph.context.state !== 'running') void this.graph.context.resume().catch(() => undefined);
+  }
+
+  /** 画面が隠れたときに止める。戻ったら resume で鳴らす */
+  suspend(): void {
+    this.hornUp();
+    void this.graph?.context.suspend().catch(() => undefined);
+  }
+
+  resume(): void {
+    void this.graph?.context.resume().catch(() => undefined);
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (!this.graph) return;
+    const { context, master } = this.graph;
+    master.gain.setTargetAtTime(muted ? 0 : VOLUME, context.currentTime, 0.02);
+  }
+
+  /** 速さに合わせて走る音を変える。power は 0（惰行・停止）〜 1（加速中） */
+  update(speed: number, power: number, joints: number): void {
+    const graph = this.graph;
+    if (!graph || graph.context.state !== 'running') return;
+    const now = graph.context.currentTime;
+    const ratio = speed / MAX_SPEED;
+    graph.motor.forEach((oscillator, i) => {
+      oscillator.frequency.setTargetAtTime((48 + speed * 11) * (i === 0 ? 1 : 2.02), now, 0.05);
+    });
+    const moving = Math.min(1, speed / 1.5);
+    graph.motorGain.gain.setTargetAtTime(moving * (0.025 + 0.06 * power), now, 0.08);
+    graph.rollFilter.frequency.setTargetAtTime(160 + ratio * 900, now, 0.1);
+    graph.rollGain.gain.setTargetAtTime(moving * (0.05 + 0.2 * ratio), now, 0.1);
+    if (joints > 0) {
+      for (const offset of WHEELS) this.clack(now + Math.min(3, offset / Math.max(speed, 3)), 0.16 + 0.2 * ratio);
+    }
+  }
+
+  /** 止まったときの「ぷしゅー」 */
+  hiss(): void {
+    this.burst(0, 0.7, 3200, 0.9, 'highpass');
+  }
+
+  hornDown(): void {
+    const graph = this.graph;
+    if (!graph || this.horn) return;
+    const { context, master } = graph;
+    const now = context.currentTime;
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.42, now + 0.05);
+    const filter = context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 1700;
+    gain.connect(filter).connect(master);
+    const oscillators = [349, 440, 523].map((frequency, i) => {
+      const oscillator = context.createOscillator();
+      oscillator.type = i === 2 ? 'triangle' : 'sawtooth';
+      oscillator.frequency.setValueAtTime(frequency * 0.94, now);
+      oscillator.frequency.exponentialRampToValueAtTime(frequency, now + 0.09);
+      oscillator.connect(gain);
+      oscillator.start(now);
+      return oscillator;
+    });
+    this.horn = { gain, startedAt: now, oscillators };
+    this.fadeHorn(now + HORN_MAX);
+  }
+
+  hornUp(): void {
+    if (!this.horn || !this.graph) return;
+    this.fadeHorn(Math.max(this.graph.context.currentTime, this.horn.startedAt + HORN_MIN));
+    this.horn = null;
+  }
+
+  private fadeHorn(at: number): void {
+    if (!this.horn) return;
+    const { gain, oscillators } = this.horn;
+    gain.gain.cancelScheduledValues(at);
+    gain.gain.setTargetAtTime(0, at, 0.07);
+    for (const oscillator of oscillators) oscillator.stop(at + 0.6);
+  }
+
+  private clack(at: number, volume: number): void {
+    const graph = this.graph;
+    if (!graph) return;
+    const delay = at - graph.context.currentTime;
+    this.burst(delay, 0.09, 420, volume * 1.6, 'lowpass');
+    const { context, master } = graph;
+    const thump = context.createOscillator();
+    const gain = context.createGain();
+    thump.frequency.setValueAtTime(105, at);
+    thump.frequency.exponentialRampToValueAtTime(52, at + 0.1);
+    gain.gain.setValueAtTime(volume * 0.5, at);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + 0.13);
+    thump.connect(gain).connect(master);
+    thump.start(at);
+    thump.stop(at + 0.15);
+  }
+
+  private burst(delay: number, length: number, frequency: number, volume: number, type: BiquadFilterType): void {
+    const graph = this.graph;
+    if (!graph) return;
+    const { context, master, noise } = graph;
+    const at = context.currentTime + Math.max(0, delay);
+    const source = context.createBufferSource();
+    source.buffer = noise;
+    const filter = context.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.value = frequency;
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(volume, at);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + length);
+    source.connect(filter).connect(gain).connect(master);
+    source.start(at, Math.random());
+    source.stop(at + length);
+  }
+}

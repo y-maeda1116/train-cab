@@ -1,48 +1,31 @@
-# Web / PWA Template
+# でんしゃ うんてん (train-cab)
 
-GitHub Pages で公開する静的サイト・PWA のテンプレートです。Vite + TypeScript（フレームワークなし）で、オフラインでも動きます。
+電車の運転席から、自分で電車を走らせる、子ども向けのブラウザあそびです。
+スマホとタブレットで遊べます。ホーム画面に置けて、一度開けば電波がなくても動きます。
 
-セキュリティ検査は [security-base](https://github.com/y-maeda1116/security-base) の再利用ワークフローを使います。
+点数・時間制限・ゲームオーバーはありません。広告・解析・外部との通信もありません。
 
-## このテンプレートが防ぐ事故
+## あそびかた
 
-これまでの PWA で実際に起きた不具合を、最初から避ける作りにしています。
+横向きの画面がおすすめです（縦向きでも遊べます）。
 
-| 事故 | 対策 |
+| さわるところ | できること |
 |---|---|
-| 公開したのに、利用者の端末に更新が届かない | Service Worker のキャッシュ名に全ファイルの内容のハッシュを入れ、ビルドのたびに自動で作り直します（`vite-plugin-sw.ts`）。手作業でバージョンを上げる必要はありません |
-| 同じドメインの別アプリのオフライン用データを消してしまう | 削除するのは、自分の接頭辞（`package.json` の `name`）で始まるキャッシュだけです |
-| 保存データが壊れていて、画面が真っ白になる | localStorage は読むたびに検証し、壊れていれば既定値に戻します（`src/storage.ts`） |
-| 保存に失敗したことに気づかない | 保存の成否を返し、失敗したら画面に表示します |
-| 入力値が HTML として実行される | 文字は `textContent` で入れます。本番ビルドには CSP も入ります |
-| 依存の自動更新をマージしても公開されない | デプロイを週 1 回の定期実行でも行います（`deploy.yml`） |
-| 新しい脆弱性で検査が落ちても気づかない | セキュリティ検査を週 1 回の定期実行でも行います |
+| 右の赤いレバー | 上へ動かすと進み、下へ動かすと止まります。つまみをぽんと押すだけでも、進む・止まるが切り替わります |
+| 左の黄色いボタン | 押している間、警笛が鳴ります |
+| 右上のまるいボタン | 音を消す・出す |
 
-## 構成
+- レバーは、先に触った指だけを追います。手のひらや別の指が当たっても動きません。
+- 音は、最初に画面を触ったときから鳴ります。iPhone・iPad で鳴らないときは、消音モードを確かめてください。
 
-```
-.
-├── index.html
-├── public/                   # そのまま公開するファイル (manifest・アイコン)
-├── src/
-│   ├── main.ts               # 入口。アプリの起動と Service Worker の登録
-│   ├── app.ts                # 画面 (サンプル: やることリスト)
-│   ├── todo.ts               # データの操作 (画面に依存しない純粋な関数)
-│   ├── storage.ts            # localStorage の安全な読み書き
-│   └── sw-register.ts        # Service Worker の登録と更新の通知
-├── test/                     # 単体テスト (Vitest + jsdom)
-├── e2e/                      # ブラウザでのテスト (Playwright。オフライン動作を含む)
-├── vite-plugin-sw.ts         # ビルド時に sw.js を生成するプラグイン
-├── vite.config.ts            # base・CSP・Service Worker の設定
-└── .github/workflows/
-    ├── ci.yml                # 型チェック / lint / テスト / ビルド / E2E + ワークフロー検査
-    ├── deploy.yml            # GitHub Pages へ公開
-    ├── security.yml          # → security-base (npm audit, ESLint, Trivy, Gitleaks)。週次でも実行
-    ├── codeql.yml
-    └── scorecard.yml
-```
+### ホーム画面に置く
 
-## 使い方
+- iPhone・iPad (Safari): 共有ボタン → 「ホーム画面に追加」
+- Android (Chrome): メニュー → 「ホーム画面に追加」
+
+子どもに渡すときは、iPhone・iPad の「アクセスガイド」や Android の「アプリ画面の固定」を使うと、ほかの画面へ移りません。
+
+## 開発のしかた
 
 Node.js 24 以上が必要です。
 
@@ -60,28 +43,45 @@ npx playwright install chromium   # 初回だけ
 npm run e2e          # ブラウザでのテスト (先に npm run build が必要)
 ```
 
-## このテンプレートから作ったら
+### 構成
 
-1. **名前を置き換える**
-   - `package.json` の `name`（Service Worker のキャッシュ名の接頭辞になります。公開後に変えると、古いキャッシュが利用者の端末に残ります）
-   - `src/storage.ts` の `STORAGE_PREFIX`（公開後に変えると、保存済みのデータを読めなくなります）
-   - `index.html` の `<title>`・説明、`public/manifest.webmanifest` の名前と色
-2. **アイコンを差し替える:** `public/` の 4 つの PNG
-3. **GitHub Pages を有効にする:** Settings → Pages → Source を「GitHub Actions」にする
-4. **`SECURITY.md`** の報告フォームの URL をリポジトリ名に合わせる
-5. サンプル（`src/app.ts`・`src/todo.ts` とそのテスト）を自分のアプリに置き換える
+```
+src/
+├── main.ts          # 入口。起動と Service Worker の登録
+├── app.ts           # 画面の組み立てと、1 コマごとの進行
+├── controls.ts      # 指の操作 (レバー・警笛・誤操作よけ)
+├── lever.ts         # レバーの動きの決まり
+├── drive.ts         # 速さの計算
+├── course.ts        # 線路の形と、景色の並び
+├── quality.ts       # 描くのが追いつかない端末で、画面の細かさを下げる
+├── audio.ts         # 音 (WebAudio で作る)
+├── scene.ts         # 景色の並べ方
+├── gl/              # WebGL2 の描画と、立体の組み立て
+├── world/           # 線路・街・田んぼ・林・空の部品
+├── storage.ts       # localStorage の安全な読み書き
+└── sw-register.ts   # Service Worker の登録と更新
+test/                # 単体テスト (Vitest + jsdom)
+e2e/                 # ブラウザでのテスト (Playwright。オフライン動作を含む)
+assets/icon.svg      # アイコンの元絵 (public/ の PNG はここから書き出す)
+vite-plugin-sw.ts    # ビルド時に sw.js を生成する
+```
 
-## 公開先のパス
+### 景色の描き方
 
-`base: './'` の相対パスでビルドするので、次のどれでもそのまま動きます。
+ライブラリは使わず、WebGL2 で描いています。
 
-- ユーザー Pages（`https://<user>.github.io/`）
-- リポジトリ Pages（`https://<user>.github.io/<repo>/`）
-- 独自ドメイン（`public/CNAME` を置く）
+- 景色の部品（長さ 48m）は、まっすぐな線路に沿って作ってあります。起動のときに全部作り、走っている間は並べ直すだけです。
+- 線路のカーブと坂は、距離から計算した「曲がりの表」を頂点シェーダーに渡して、描くときに曲げます。
 
-## 外部の API や画像を使うとき
+景色を足すときは、`src/world/scenery.ts` に部品を作り、`src/course.ts` の `ROUTE` に並べます。
 
-本番ビルドの CSP は、同じオリジンだけを許可しています。外部と通信するときは、`vite.config.ts` の `CSP` に取得先を足してください（例: `connect-src 'self' https://api.example.com`）。Service Worker は同じオリジンの GET だけをキャッシュし、外部へのリクエストには手を出しません。
+### 素材について
+
+車両・景色・音・アイコンは、すべてこのリポジトリのコードで作ったオリジナルです。実在の鉄道や、ほかのゲームの素材は使っていません。
+
+## 公開
+
+`main` に入ると、GitHub Actions が GitHub Pages へ公開します。遊んでいる途中で新しい版が届いても、画面は変わりません。画面を閉じた（隠した）ときに入れ替わります。
 
 ## ライセンス
 
