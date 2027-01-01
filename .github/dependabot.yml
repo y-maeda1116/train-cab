@@ -6,6 +6,11 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+    # 1 つの PR にまとめる。別々の PR が同時に自動マージへ進むと、先に main が変わって
+    # 残りのマージが失敗する (ワークフローの更新は GITHUB_TOKEN ではやり直せないことがある)
+    groups:
+      github-actions:
+        patterns: ["*"]
     labels:
       - "dependencies"
       - "automated"
