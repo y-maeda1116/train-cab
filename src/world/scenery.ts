@@ -1,20 +1,21 @@
-import { CHUNK_LENGTH, type SceneryKind } from '../course';
+import { CHUNK_LENGTH } from '../course';
 import { MeshBuilder } from '../gl/mesh';
-import { createRandom } from './random';
 
 /**
- * 景色の部品。長さはどれも CHUNK_LENGTH で、線路に沿ってつなげて使う。
+ * ふだんの景色（線路・街・田んぼ・林）の部品。長さはどれも CHUNK_LENGTH で、線路に沿ってつなげて使う。
  * 自分の線路のまん中が x=0、となりの線路が x=OTHER_TRACK。レールの上の面が y=0。
  */
 
 const L = CHUNK_LENGTH;
 export const OTHER_TRACK = 3.9;
 /** 地面の高さ。線路は少し高い所を通る */
-const GROUND = -0.75;
+export const GROUND = -0.75;
 /** 景色の地面の端（左右） */
-const EDGE = 420;
+export const EDGE = 420;
 
-const pick = <T>(random: () => number, items: readonly [T, ...T[]]): T =>
+export type Random = () => number;
+
+export const pick = <T>(random: Random, items: readonly [T, ...T[]]): T =>
   items[Math.floor(random() * items.length)] ?? items[0];
 
 const WALLS = [0xfff3dc, 0xfbe3c8, 0xe4f0f5, 0xf7f7f2, 0xf9dcd3, 0xe7efd6] as const;
@@ -25,7 +26,7 @@ const GLASS = 0x86b9d6;
 const TRUNK = 0x8a6244;
 
 /** 部品の継ぎ目にすきまの線が見えないよう、地面だけ次の部品に少し重ねる（m） */
-const OVERLAP = 0.06;
+export const OVERLAP = 0.06;
 
 function addRail(m: MeshBuilder, center: number): void {
   for (const side of [-0.55, 0.55]) {
@@ -33,8 +34,8 @@ function addRail(m: MeshBuilder, center: number): void {
   }
 }
 
-/** 線路・架線・柱。どの景色でも同じものを使う */
-export function buildTrack(): MeshBuilder {
+/** 線路と架線。poles を false にすると、架線柱を立てない（トンネルや鉄橋の中） */
+export function buildTrack(poles = true): MeshBuilder {
   const m = new MeshBuilder();
   const left = -2.3;
   const right = OTHER_TRACK + 2.3;
@@ -56,6 +57,12 @@ export function buildTrack(): MeshBuilder {
   addRail(m, 0);
   addRail(m, OTHER_TRACK);
 
+  // 架線
+  for (const center of [0, OTHER_TRACK]) {
+    m.box(center - 0.025, center + 0.025, 5.45, 5.5, 0, L, 0x6f7b82, { segments: 6, bottom: true });
+  }
+  if (!poles) return m;
+
   // 架線柱: 両側の柱と、上に渡した梁
   const poleLeft = left - 1.3;
   const poleRight = right + 1.3;
@@ -66,23 +73,24 @@ export function buildTrack(): MeshBuilder {
   m.box(poleLeft, poleRight, 6.7, 6.95, poleZ - 0.1, poleZ + 0.1, 0x9aa7ad, { bottom: true });
   for (const center of [0, OTHER_TRACK]) {
     m.box(center - 0.05, center + 0.05, 5.5, 6.7, poleZ - 0.05, poleZ + 0.05, 0x7f8c92);
-    m.box(center - 0.025, center + 0.025, 5.45, 5.5, 0, L, 0x6f7b82, { segments: 6, bottom: true });
   }
   return m;
 }
 
-function addGround(m: MeshBuilder, color: number): void {
-  m.floor(-EDGE, EDGE, GROUND, 0, L + OVERLAP, color, 6);
+/** 地面。手前の端には、下へ続く面を付ける（海や川から上がってくるとき、すきまが見えないように） */
+export function addGround(m: MeshBuilder, color: number, left = -EDGE, right = EDGE): void {
+  m.floor(left, right, GROUND, 0, L + OVERLAP, color, 6);
+  m.panel([[left, -14, 0], [right, -14, 0], [right, GROUND, 0], [left, GROUND, 0]], color, [0, 0, -1]);
 }
 
-function addTree(m: MeshBuilder, random: () => number, x: number, z: number, size: number): void {
+export function addTree(m: MeshBuilder, random: Random, x: number, z: number, size: number): void {
   const color = pick(random, LEAVES);
   m.tube(x, z, GROUND, GROUND + size * 0.9, size * 0.12, size * 0.09, TRUNK, 5);
   m.blob(x, GROUND + size * 1.35, z, size * 0.68, color);
   m.blob(x + size * 0.35, GROUND + size * 1.05, z - size * 0.15, size * 0.45, color);
 }
 
-function addConifer(m: MeshBuilder, x: number, y: number, z: number, h: number, color: number): void {
+export function addConifer(m: MeshBuilder, x: number, y: number, z: number, h: number, color: number): void {
   m.tube(x, z, y, y + h * 0.25, h * 0.05, h * 0.04, TRUNK, 5);
   m.tube(x, z, y + h * 0.18, y + h * 0.65, h * 0.26, h * 0.1, color);
   m.tube(x, z, y + h * 0.5, y + h, h * 0.19, 0, color);
@@ -118,7 +126,7 @@ function addWindows(
   }
 }
 
-function addHouse(m: MeshBuilder, random: () => number, x: number, z: number, toward: 1 | -1): void {
+export function addHouse(m: MeshBuilder, random: Random, x: number, z: number, toward: 1 | -1): void {
   const width = 6.5 + random() * 2.5;
   const depth = 7 + random() * 3;
   const height = random() < 0.35 ? 3.2 : 5.6;
@@ -138,7 +146,7 @@ function addHouse(m: MeshBuilder, random: () => number, x: number, z: number, to
 
 function addTower(
   m: MeshBuilder,
-  random: () => number,
+  random: Random,
   x: number,
   z: number,
   toward: 1 | -1,
@@ -160,7 +168,7 @@ function addTower(
   m.box(x - 2, x + 2, box.y1, box.y1 + 2, z - 2, z + 2, 0xc7ccd1);
 }
 
-function buildTown(random: () => number): MeshBuilder {
+export function buildTown(random: Random): MeshBuilder {
   const m = new MeshBuilder();
   addGround(m, 0xbfd3a4);
   for (const side of [-1, 1] as const) {
@@ -186,7 +194,7 @@ function buildTown(random: () => number): MeshBuilder {
 
 const PADDIES = [0x9ccf5f, 0xaed867, 0x8cc456, 0xc3dc6a] as const;
 
-function buildField(random: () => number): MeshBuilder {
+export function buildField(random: Random): MeshBuilder {
   const m = new MeshBuilder();
   addGround(m, 0xb9cf7d);
   for (const side of [-1, 1] as const) {
@@ -220,9 +228,9 @@ function buildField(random: () => number): MeshBuilder {
   return m;
 }
 
-const PINES = [0x3f8f5b, 0x4d9d5f, 0x357f55, 0x62aa5c] as const;
+export const PINES = [0x3f8f5b, 0x4d9d5f, 0x357f55, 0x62aa5c] as const;
 
-function buildForest(random: () => number): MeshBuilder {
+export function buildForest(random: Random): MeshBuilder {
   const m = new MeshBuilder();
   addGround(m, 0x8fbf6b);
   for (const side of [-1, 1] as const) {
@@ -251,17 +259,4 @@ function buildForest(random: () => number): MeshBuilder {
     }
   }
   return m;
-}
-
-const BUILDERS: Record<SceneryKind, (random: () => number) => MeshBuilder> = {
-  town: buildTown,
-  field: buildField,
-  forest: buildForest,
-};
-
-/** 1 種類の景色につき作る、見た目ちがいの数 */
-export const VARIANTS = 4;
-
-export function buildScenery(kind: SceneryKind, variant: number): MeshBuilder {
-  return BUILDERS[kind](createRandom(variant * 7919 + kind.length * 104729));
 }

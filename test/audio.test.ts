@@ -18,7 +18,8 @@ describe('TrainAudio', () => {
       audio.unlock();
       audio.hornDown();
       audio.hornUp();
-      audio.update(10, 1, 1);
+      audio.update({ speed: 10, power: 1, joints: 1, place: 'tunnel', passing: 1 });
+      audio.bell(1, 10);
       audio.hiss();
       audio.setMuted(true);
       audio.suspend();

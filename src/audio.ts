@@ -1,3 +1,4 @@
+import type { Place } from './course';
 import { MAX_SPEED } from './drive';
 
 /**
@@ -20,6 +21,27 @@ export function jointsCrossed(from: number, to: number): number {
   return Math.max(0, Math.floor(to / JOINT_SPACING) - Math.floor(from / JOINT_SPACING));
 }
 
+/** 場所による、走る音の違い。roll は大きさ、tone は高さ、clack はつなぎ目の音の大きさ */
+const PLACES: Record<Place, { roll: number; tone: number; clack: number }> = {
+  open: { roll: 1, tone: 1, clack: 1 },
+  bridge: { roll: 1.5, tone: 1.7, clack: 1.5 },
+  tunnel: { roll: 1.7, tone: 0.8, clack: 1.2 },
+};
+
+/** 音の速さ（m/s）。近づくと高く、遠ざかると低く聞こえるようにする */
+const SOUND_SPEED = 340;
+
+export interface Running {
+  readonly speed: number;
+  /** 0（惰行・停止）〜 1（加速中） */
+  readonly power: number;
+  /** このコマで越えた、つなぎ目の数 */
+  readonly joints: number;
+  readonly place: Place;
+  /** すれ違う電車の近さ（0〜1） */
+  readonly passing: number;
+}
+
 interface Graph {
   readonly context: AudioContext;
   readonly master: GainNode;
@@ -28,6 +50,7 @@ interface Graph {
   readonly motorGain: GainNode;
   readonly rollFilter: BiquadFilterNode;
   readonly rollGain: GainNode;
+  readonly passGain: GainNode;
 }
 
 function createNoise(context: AudioContext): AudioBuffer {
@@ -73,9 +96,16 @@ function createGraph(): Graph {
   const rollGain = context.createGain();
   rollGain.gain.value = 0;
   roll.connect(rollFilter).connect(rollGain).connect(master);
+  const passFilter = context.createBiquadFilter();
+  passFilter.type = 'bandpass';
+  passFilter.frequency.value = 620;
+  passFilter.Q.value = 0.5;
+  const passGain = context.createGain();
+  passGain.gain.value = 0;
+  roll.connect(passFilter).connect(passGain).connect(master);
   roll.start();
 
-  return { context, master, noise, motor, motorGain, rollFilter, rollGain };
+  return { context, master, noise, motor, motorGain, rollFilter, rollGain, passGain };
 }
 
 export class TrainAudio {
@@ -122,21 +152,44 @@ export class TrainAudio {
     master.gain.setTargetAtTime(muted ? 0 : VOLUME, context.currentTime, 0.02);
   }
 
-  /** 速さに合わせて走る音を変える。power は 0（惰行・停止）〜 1（加速中） */
-  update(speed: number, power: number, joints: number): void {
+  /** 速さと場所に合わせて、走る音を変える */
+  update({ speed, power, joints, place, passing }: Running): void {
     const graph = this.graph;
     if (!graph || graph.context.state !== 'running') return;
     const now = graph.context.currentTime;
     const ratio = speed / MAX_SPEED;
+    const { roll, tone, clack } = PLACES[place];
     graph.motor.forEach((oscillator, i) => {
       oscillator.frequency.setTargetAtTime((48 + speed * 11) * (i === 0 ? 1 : 2.02), now, 0.05);
     });
     const moving = Math.min(1, speed / 1.5);
     graph.motorGain.gain.setTargetAtTime(moving * (0.025 + 0.06 * power), now, 0.08);
-    graph.rollFilter.frequency.setTargetAtTime(160 + ratio * 900, now, 0.1);
-    graph.rollGain.gain.setTargetAtTime(moving * (0.05 + 0.2 * ratio), now, 0.1);
+    graph.rollFilter.frequency.setTargetAtTime((160 + ratio * 900) * tone, now, 0.1);
+    graph.rollGain.gain.setTargetAtTime(moving * (0.05 + 0.2 * ratio) * roll, now, 0.1);
+    graph.passGain.gain.setTargetAtTime(passing * 0.6, now, 0.06);
     if (joints > 0) {
-      for (const offset of WHEELS) this.clack(now + Math.min(3, offset / Math.max(speed, 3)), 0.16 + 0.2 * ratio);
+      for (const offset of WHEELS) this.clack(now + Math.min(3, offset / Math.max(speed, 3)), (0.16 + 0.2 * ratio) * clack);
+    }
+  }
+
+  /** 踏切の「カン」。approach は踏切へ近づく速さ（遠ざかっているときは負） */
+  bell(volume: number, approach: number): void {
+    const graph = this.graph;
+    if (!graph || graph.context.state !== 'running' || volume <= 0.01) return;
+    const { context, master } = graph;
+    const now = context.currentTime;
+    const shift = SOUND_SPEED / (SOUND_SPEED - approach);
+    // 金属らしく聞こえるよう、整数倍でない高さの音を重ねる
+    for (const [frequency, level, length] of [[640, 0.2, 0.42], [1010, 0.09, 0.3], [1730, 0.05, 0.16]] as const) {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.value = frequency * shift;
+      gain.gain.setValueAtTime(level * volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.0005, now + length);
+      oscillator.connect(gain).connect(master);
+      oscillator.start(now);
+      oscillator.stop(now + length);
     }
   }
 

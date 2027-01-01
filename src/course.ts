@@ -53,18 +53,44 @@ export function writeBendTable(s: number, out: Float32Array): void {
   }
 }
 
-export type SceneryKind = 'town' | 'field' | 'forest';
+export type SceneryKind =
+  | 'town'
+  | 'field'
+  | 'forest'
+  | 'sea'
+  | 'crossing'
+  | 'bridgeIn'
+  | 'bridge'
+  | 'bridgeOut'
+  | 'tunnelIn'
+  | 'tunnel'
+  | 'tunnelOut';
 
 /** 景色の順番（部品の数）。最後まで行ったら最初に戻る */
 const ROUTE: readonly (readonly [SceneryKind, number])[] = [
-  ['town', 9],
-  ['field', 12],
-  ['forest', 8],
-  ['field', 7],
-  ['town', 12],
-  ['forest', 7],
+  ['town', 6],
+  ['crossing', 1],
+  ['town', 3],
+  ['field', 6],
+  ['bridgeIn', 1],
+  ['bridge', 4],
+  ['bridgeOut', 1],
+  ['forest', 4],
+  ['tunnelIn', 1],
+  ['tunnel', 5],
+  ['tunnelOut', 1],
+  ['sea', 13],
+  ['tunnelIn', 1],
+  ['tunnel', 2],
+  ['tunnelOut', 1],
+  ['forest', 3],
+  ['field', 5],
+  ['crossing', 1],
+  ['field', 4],
+  ['town', 6],
 ];
-const ROUTE_LENGTH = ROUTE.reduce((sum, [, count]) => sum + count, 0);
+/** ひと回りの部品の数 */
+export const ROUTE_LENGTH = ROUTE.reduce((sum, [, count]) => sum + count, 0);
 
 /** index 番目の部品の景色。index は負でもよい */
 export function sceneryAt(index: number): SceneryKind {
@@ -74,6 +100,31 @@ export function sceneryAt(index: number): SceneryKind {
     rest -= count;
   }
   return 'town';
+}
+
+/** トンネルの口の位置（入口・出口の部品の、手前の端から。m） */
+export const PORTAL = CHUNK_LENGTH / 2;
+
+/** 走っている場所。音と、運転台の明るさを変えるために使う */
+export type Place = 'open' | 'bridge' | 'tunnel';
+
+export function placeAt(distance: number): Place {
+  const index = Math.floor(distance / CHUNK_LENGTH);
+  const local = distance - index * CHUNK_LENGTH;
+  switch (sceneryAt(index)) {
+    case 'bridgeIn':
+    case 'bridge':
+    case 'bridgeOut':
+      return 'bridge';
+    case 'tunnel':
+      return 'tunnel';
+    case 'tunnelIn':
+      return local >= PORTAL ? 'tunnel' : 'open';
+    case 'tunnelOut':
+      return local < PORTAL ? 'tunnel' : 'open';
+    default:
+      return 'open';
+  }
 }
 
 /** 同じ景色でも見た目を変えるための番号（0 〜 count-1）。同じ index ならいつも同じ */

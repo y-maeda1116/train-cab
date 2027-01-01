@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { MeshBuilder, VERTEX_BYTES, type MeshData } from '../src/gl/mesh';
 import { CHUNK_LENGTH } from '../src/course';
-import { buildScenery, buildTrack, OTHER_TRACK, VARIANTS } from '../src/world/scenery';
+import { buildGateArm, GATES, SIGNALS } from '../src/world/landmarks';
+import { buildScenery, buildTracks, SCENERY_KINDS } from '../src/world/pieces';
+import { buildTrack, OTHER_TRACK } from '../src/world/scenery';
 import { buildSky } from '../src/world/sky';
+import { buildTrain } from '../src/world/train';
 
 interface Vertex {
   p: [number, number, number];
@@ -35,12 +38,18 @@ describe('MeshBuilder', () => {
   });
 });
 
+/** どちらかの線路の、電車が通る空間の中にあるか */
+const inTrainSpace = ([x, y]: readonly [number, number, number]): boolean =>
+  y > 0.05 && y < 5.3 && [0, OTHER_TRACK].some((center) => Math.abs(x - center) < 1.75);
+
 describe('景色の部品', () => {
+  const scenery = SCENERY_KINDS.flatMap((kind) =>
+    buildScenery(kind).map((builder, i) => [`${kind} ${i}`, builder.build()] as const),
+  );
   const pieces = [
-    ['線路', buildTrack().build()] as const,
-    ...(['town', 'field', 'forest'] as const).flatMap((kind) =>
-      Array.from({ length: VARIANTS }, (_, i) => [`${kind} ${i}`, buildScenery(kind, i).build()] as const),
-    ),
+    ...Object.entries(buildTracks()).map(([kind, builder]) => [`線路 ${kind}`, builder.build()] as const),
+    ...scenery,
+    ['電車', buildTrain(0).build()] as const,
   ];
 
   it.each(pieces)('%s: 番号が頂点の範囲に収まり、スマホで描ける大きさ', (_name, mesh) => {
@@ -49,14 +58,26 @@ describe('景色の部品', () => {
     expect(mesh.indices.length / 3).toBeLessThan(6000);
   });
 
-  it.each(pieces.slice(1))('%s: 線路の上に、ものを置かない', (_name, mesh) => {
-    for (const { p } of read(mesh)) {
-      if (p[1] > -0.5) expect(p[0] < -4.5 || p[0] > OTHER_TRACK + 4.5).toBe(true);
+  it.each(scenery)('%s: 電車が通る所に、ものを置かない', (_name, mesh) => {
+    expect(read(mesh).filter(({ p }) => inTrainSpace(p))).toEqual([]);
+  });
+
+  it('遮断機とランプは、電車に当たらない', () => {
+    for (const [x, y] of [...GATES, ...SIGNALS]) {
+      for (const { p } of read(buildGateArm().build())) {
+        expect(inTrainSpace([p[0] + x, Math.max(0.1, p[1] + y), 0])).toBe(false);
+      }
     }
   });
 
-  it('同じ番号なら、いつも同じ形になる', () => {
-    expect(buildScenery('town', 1).build()).toEqual(buildScenery('town', 1).build());
+  it('すれ違う電車が、自分の線路にはみ出さない', () => {
+    for (const { p } of read(buildTrain(0).build())) expect(p[0] + OTHER_TRACK).toBeGreaterThan(1.75);
+  });
+
+  it('作るたびに、同じ形になる', () => {
+    for (const kind of SCENERY_KINDS) {
+      expect(buildScenery(kind).map((b) => b.build())).toEqual(buildScenery(kind).map((b) => b.build()));
+    }
   });
 
   it('線路の部品は、前後がつながる長さ', () => {

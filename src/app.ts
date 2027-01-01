@@ -1,10 +1,12 @@
 import { jointsCrossed, TrainAudio } from './audio';
 import { bindHold, bindLever, suppressGestures } from './controls';
-import { curvature } from './course';
+import { CHUNK_LENGTH, curvature, placeAt } from './course';
+import { bellVolume, quietCrossing, ROAD, stepCrossing } from './crossing';
 import { MAX_SPEED, stepSpeed } from './drive';
 import { initialQuality, qualityScale, stepQuality } from './quality';
 import { Scene } from './scene';
 import { load, save } from './storage';
+import { initialTraffic, passingVolume, stepTraffic } from './traffic';
 
 const MUTED_KEY = 'muted';
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
@@ -171,6 +173,9 @@ export function mountApp(root: HTMLElement): void {
   let speed = 0;
   let distance = 0;
   let heading = 0;
+  let crossing = quietCrossing;
+  let traffic = initialTraffic;
+  let dark = 0;
   let last: number | null = null;
   let startedAt: number | null = null;
   let shownSpeed = -1;
@@ -204,12 +209,31 @@ export function mountApp(root: HTMLElement): void {
     const joints = jointsCrossed(distance, distance + moved);
     distance += moved;
 
-    audio.update(speed, speed > before ? 1 : 0, joints);
+    const place = placeAt(distance);
+    // 目がなれるように、明るさは少しずつ変える
+    dark = place === 'tunnel' ? Math.min(1, dark + dt * 2) : Math.max(0, dark - dt * 2);
+    app.classList.toggle('inside', place === 'tunnel');
+
+    const step = stepCrossing(crossing, distance, dt);
+    crossing = step.crossing;
+    if (step.strike && crossing.index !== null) {
+      const ahead = crossing.index * CHUNK_LENGTH + ROAD - distance;
+      audio.bell(bellVolume(ahead), ahead >= 0 ? speed : -speed);
+    }
+    traffic = stepTraffic(traffic, speed, dt, Math.random);
+
+    audio.update({
+      speed,
+      power: speed > before ? 1 : 0,
+      joints,
+      place,
+      passing: passingVolume(traffic.train),
+    });
     if (before > 0 && speed === 0) audio.hiss();
     showSpeed();
 
     const sway = still.matches ? 0 : Math.sin(distance / 9) * 0.025 * (speed / MAX_SPEED);
-    scene?.render({ distance, heading, sway });
+    scene?.render({ distance, heading, sway, crossing, train: traffic.train, dark });
   };
   requestAnimationFrame(frame);
 
