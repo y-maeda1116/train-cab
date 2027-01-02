@@ -7,8 +7,10 @@ import { MAX_SPEED, stepSpeed } from './drive';
 import { homeIcon, hornIcon, meterFace, soundIcon } from './icons';
 import { createMenu, type Mode } from './menu';
 import { initialQuality, qualityScale, stepQuality } from './quality';
+import { createResultView } from './result-view';
 import { Scene } from './scene';
-import { firstService, leverLimit, shouldBrake, stepService } from './station';
+import { pointsFor, STOPS } from './score';
+import { distanceToMark, firstService, leverLimit, shouldBrake, stepService } from './station';
 import { createStationView } from './station-view';
 import { load, save } from './storage';
 import { initialTraffic, passingVolume, stepTraffic } from './traffic';
@@ -16,8 +18,8 @@ import { initialTraffic, passingVolume, stepTraffic } from './traffic';
 const MUTED_KEY = 'muted';
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
 
-/** それぞれのモードを始める場所（m）。えきにとまるモードは、最初の駅がすぐ来る所から始める */
-const START: Record<Mode, number> = { drive: 0, station: 150 };
+/** それぞれのモードを始める場所（m）。駅に止まるモードは、最初の駅がすぐ来る所から始める */
+const START: Record<Mode, number> = { drive: 0, station: 150, score: 150 };
 
 /** 1 コマで進める時間の上限（秒）。引っかかったあとに、景色が飛ばないようにする */
 const MAX_STEP = 0.1;
@@ -131,6 +133,8 @@ export function mountApp(root: HTMLElement): void {
   let distance = 0;
   let heading = 0;
   let service = firstService;
+  /** 点数モードで、駅ごとにもらった点 */
+  let points: readonly number[] = [];
   let crossing = quietCrossing;
   let traffic = initialTraffic;
   let dark = 0;
@@ -156,26 +160,47 @@ export function mountApp(root: HTMLElement): void {
     crossing = quietCrossing;
     traffic = initialTraffic;
     service = firstService;
+    points = [];
     lever.reset();
     audio.hush();
     menu.show(next === null);
     desk.inert = next === null;
     home.hidden = next === null;
-    stationView.start(next === 'station' ? service : null, distance);
+    result.hide();
+    stationView.start(stopsAtStations() ? service : null, distance, next === 'score' ? 0 : null);
   };
+  const stopsAtStations = () => mode === 'station' || mode === 'score';
   const menu = createMenu(begin);
-  app.append(menu.root);
+  const result = createResultView(() => begin('score'));
+  app.append(result.root, menu.root);
   home.addEventListener('click', () => begin(null));
   begin(null);
 
-  /** えきにとまるモードを、1 コマ進める */
+  /** 点数モードの終わり。さいごの駅に止まったまま、点を見せる */
+  const finish = () => {
+    desk.inert = true;
+    stationView.start(null, distance, null);
+    result.show(points);
+    audio.announce('arrive', true);
+  };
+
+  /** 駅に止まるモードを、1 コマ進める */
   const serve = (dt: number) => {
+    const finished = points.length === STOPS && service.phase === 'bell';
+    if (finished) return;
     const { service: next, entered } = stepService(service, distance, speed, dt);
     service = next;
-    if (entered === 'arrive') lever.reset();
+    if (entered === 'arrive') {
+      lever.reset();
+      if (mode === 'score') points = [...points, pointsFor(distanceToMark(service, distance))];
+    }
+    if (entered === 'bell' && points.length === STOPS) {
+      finish();
+      return;
+    }
     if (entered !== null) {
       audio.announce(entered, service.perfect);
-      stationView.enter(service, distance);
+      stationView.enter(service, distance, points);
     }
     stationView.move(distance);
   };
@@ -194,7 +219,7 @@ export function mountApp(root: HTMLElement): void {
 
     const dt = Math.min(MAX_STEP, elapsed / 1000);
     const before = speed;
-    const limit = mode === null ? 0 : mode === 'station' ? leverLimit(service, distance) : 1;
+    const limit = mode === null ? 0 : stopsAtStations() ? leverLimit(service, distance) : 1;
     speed = stepSpeed(speed, Math.min(lever.value, limit), dt);
     const moved = ((before + speed) / 2) * dt;
     heading += curvature(distance + moved / 2) * moved;
@@ -222,9 +247,9 @@ export function mountApp(root: HTMLElement): void {
       passing: passingVolume(traffic.train),
     });
     if (before > 0 && speed === 0) audio.hiss();
-    if (mode === 'station') serve(dt);
+    if (stopsAtStations()) serve(dt);
     app.classList.toggle('waiting', limit > 0 && lever.value === 0);
-    app.classList.toggle('braking', mode === 'station' && lever.value > 0 && shouldBrake(service, distance, speed));
+    app.classList.toggle('braking', stopsAtStations() && lever.value > 0 && shouldBrake(service, distance, speed));
     showSpeed();
 
     const sway = still.matches ? 0 : Math.sin(distance / 9) * 0.025 * (speed / MAX_SPEED);

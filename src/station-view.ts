@@ -1,6 +1,7 @@
 import { stationAt } from './course';
 import { el, group, svg } from './dom';
 import { starIcon } from './icons';
+import { total } from './score';
 import { distanceToMark, type Phase, type Service } from './station';
 
 /** えきにとまるモードの表示: 次の駅までの道のりと、止まったときのドアのカード */
@@ -87,10 +88,10 @@ function doorScene(): SVGSVGElement {
 
 export interface StationView {
   readonly root: HTMLElement;
-  /** モードを始める。null なら何も出さない */
-  start(service: Service | null, distance: number): void;
-  /** 新しい段階に入った */
-  enter(service: Service, distance: number): void;
+  /** モードを始める。service が null なら何も出さない。score は点数モードのときの点で、ほかは null */
+  start(service: Service | null, distance: number, score: number | null): void;
+  /** 新しい段階に入った。points は点数モードで、駅ごとにもらった点 */
+  enter(service: Service, distance: number, points: readonly number[]): void;
   /** 走った分だけ、道のりの電車を進める */
   move(distance: number): void;
 }
@@ -98,12 +99,14 @@ export interface StationView {
 export function createStationView(): StationView {
   const label = el('p', 'next-name', { role: 'status' });
   const trip = el('div', 'trip', {}, [el('i', 'trip-train'), el('i', 'trip-goal')]);
-  const next = el('div', 'next', {}, [label, trip]);
+  const sum = el('p', 'sum');
+  const next = el('div', 'next', {}, [el('div', 'next-row', {}, [label, sum]), trip]);
 
-  const title = el('p', 'arrival-title');
+  const title = el('span', 'arrival-title');
+  const gained = el('strong', 'gained');
   const name = el('p', 'arrival-name');
   const stars = el('div', 'stars', { role: 'img', 'aria-label': 'ぴったり' }, [starIcon(), starIcon(), starIcon()]);
-  const card = el('div', 'arrival', { role: 'status' }, [stars, title, doorScene(), name]);
+  const card = el('div', 'arrival', { role: 'status' }, [stars, el('p', 'arrival-head', {}, [title, gained]), doorScene(), name]);
   const root = el('div', 'service', {}, [next, card]);
 
   let current: Service | null = null;
@@ -131,17 +134,21 @@ export function createStationView(): StationView {
   return {
     root,
     move,
-    start(service, distance) {
+    start(service, distance, score) {
       window.clearTimeout(timer);
       current = null;
       root.hidden = service === null;
       card.hidden = true;
+      next.hidden = false;
+      sum.hidden = score === null;
+      sum.textContent = `${score ?? 0}てん`;
       if (!service) return;
       head(service, distance);
       showNext(service);
     },
-    enter(service, distance) {
+    enter(service, distance, points) {
       window.clearTimeout(timer);
+      sum.textContent = `${total(points)}てん`;
       if (service.phase === 'run') {
         card.hidden = true;
         next.hidden = false;
@@ -156,6 +163,9 @@ export function createStationView(): StationView {
       stars.hidden = !service.perfect;
       const arrived = service.phase === 'arrive' || service.phase === 'board';
       title.textContent = arrived && service.perfect ? 'ぴったり とうちゃく' : TITLES[service.phase];
+      const latest = points.at(-1);
+      gained.hidden = !arrived || latest === undefined;
+      gained.textContent = `${latest ?? 0}てん`;
       name.textContent = stationAt(service.station).name;
     },
   };

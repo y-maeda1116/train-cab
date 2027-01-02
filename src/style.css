@@ -344,6 +344,8 @@ body {
 /* モードを選ぶ画面 */
 .cab .home {
   position: absolute;
+  /* さいごの画面が出ていても押せるようにする */
+  z-index: 6;
   top: max(1.1rem, calc(env(safe-area-inset-top) + 0.5rem));
   left: max(1.2rem, calc(env(safe-area-inset-left) + 0.5rem));
   width: 3.25rem;
@@ -382,7 +384,7 @@ body {
   justify-items: center;
   padding: clamp(0.5rem, 2.2vmin, 1.1rem);
   padding-bottom: clamp(0.7rem, 3vmin, 1.4rem);
-  width: min(38vw, 78vh, 26rem);
+  width: min(28vw, 62vh, 24rem);
   box-sizing: border-box;
   border-radius: 1.8rem;
   background: #fffdf6;
@@ -466,6 +468,107 @@ body {
   left: 100%;
   background: #e58a5c;
   clip-path: polygon(0 45%, 50% 0, 100% 45%, 100% 100%, 0 100%);
+}
+
+.next-row {
+  display: flex;
+  justify-content: center;
+  gap: 1em;
+}
+
+.sum {
+  color: #b93a30;
+}
+
+.arrival-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  column-gap: 0.6em;
+}
+
+.gained {
+  color: #b93a30;
+  font-size: 1.25em;
+  line-height: 1;
+}
+
+/* 点数モードのさいごに出す画面 */
+.result {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #24455580;
+}
+
+.result-card {
+  display: grid;
+  justify-items: center;
+  gap: clamp(0.4rem, 2.4vmin, 1.2rem);
+  box-sizing: border-box;
+  /* 横向きでは、左右の上にある丸いボタンをよける */
+  width: min(30rem, 100% - 10.5rem);
+  padding: clamp(0.7rem, 3.5vmin, 1.8rem);
+  border-radius: 1.8rem;
+  background: #fffdf6;
+  box-shadow: 0 0 0 4px #59686f;
+  font-weight: 700;
+  font-size: clamp(1.1rem, 5.6vmin, 2.1rem);
+  line-height: 1.1;
+  animation: pop 0.35s ease-out;
+}
+
+.result-card p,
+.result-stops {
+  margin: 0;
+  padding: 0;
+}
+
+.result-stops {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  width: 100%;
+  list-style: none;
+  font-size: 0.8em;
+  text-align: center;
+}
+
+.result-stops svg {
+  display: block;
+  width: clamp(2.2rem, 12vmin, 4.2rem);
+  margin: 0 auto 0.15em;
+  scale: var(--size);
+}
+
+.result-sum strong {
+  color: #b93a30;
+  font-size: 1.7em;
+}
+
+.result-best {
+  font-size: 0.85em;
+}
+
+.result-best.new {
+  padding: 0.2em 0.8em;
+  border-radius: 1em;
+  background: #ffd35c;
+}
+
+.cab .again {
+  min-width: 11rem;
+  min-height: 3.5rem;
+  padding: 0 1.5rem;
+  border-radius: 1.3rem;
+  background: var(--go);
+  box-shadow: 0 0.35rem 0 #24794a;
+  color: #fff;
+  font-weight: 700;
 }
 
 /* 駅に止まったときのカード */
@@ -599,12 +702,16 @@ body {
 }
 
 @media (orientation: portrait) {
+  .result-card {
+    width: min(30rem, 100% - 2rem);
+  }
+
   .menu {
     flex-direction: column;
   }
 
   .cab .choice {
-    width: min(72vw, 36vh, 26rem);
+    width: min(72vw, 25vh, 24rem);
   }
 
   .next {
@@ -623,6 +730,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .braking .hint,
   .arrival,
+  .result-card,
   .stars svg {
     animation: none;
   }

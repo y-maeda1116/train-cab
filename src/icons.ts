@@ -68,3 +68,16 @@ export const stationIcon = () =>
     ...trainFront(88, 32, 0.95),
     ['path', { transform: 'translate(112 2) scale(.4)', class: 'star', d: STAR }],
   ]);
+
+/** 点数モード: 100 の札と、星 */
+export const scoreIcon = () =>
+  svg('0 0 160 120', [
+    ['rect', { width: '160', height: '120', fill: '#cfe9c4' }],
+    ['rect', { x: '14', y: '38', width: '132', height: '68', rx: '14', fill: '#fffdf6', stroke: '#3fa66a', 'stroke-width': '6' }],
+    ['path', { d: 'M34 60l11-7v38', fill: 'none', stroke: '#e2574c', 'stroke-width': '9', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }],
+    ['ellipse', { cx: '78', cy: '72', rx: '12', ry: '19', fill: 'none', stroke: '#e2574c', 'stroke-width': '9' }],
+    ['ellipse', { cx: '115', cy: '72', rx: '12', ry: '19', fill: 'none', stroke: '#e2574c', 'stroke-width': '9' }],
+    ['path', { transform: 'translate(20 4) scale(.34)', class: 'star', d: STAR }],
+    ['path', { transform: 'translate(60 -2) scale(.4)', class: 'star', d: STAR }],
+    ['path', { transform: 'translate(106 4) scale(.34)', class: 'star', d: STAR }],
+  ]);
