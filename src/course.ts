@@ -66,40 +66,96 @@ export type SceneryKind =
   | 'tunnel'
   | 'tunnelOut';
 
-/** 景色の順番（部品の数）。最後まで行ったら最初に戻る */
-const ROUTE: readonly (readonly [SceneryKind, number])[] = [
-  ['town', 6],
-  ['crossing', 1],
-  ['town', 3],
-  ['field', 6],
-  ['bridgeIn', 1],
-  ['bridge', 4],
-  ['bridgeOut', 1],
-  ['forest', 4],
-  ['tunnelIn', 1],
-  ['tunnel', 5],
-  ['tunnelOut', 1],
-  ['sea', 13],
-  ['tunnelIn', 1],
-  ['tunnel', 2],
-  ['tunnelOut', 1],
-  ['forest', 3],
-  ['field', 5],
-  ['crossing', 1],
-  ['field', 4],
-  ['town', 6],
-];
-/** ひと回りの部品の数 */
-export const ROUTE_LENGTH = ROUTE.reduce((sum, [, count]) => sum + count, 0);
+/** 駅 1 つに使う部品の数 */
+export const STATION_PARTS = 2;
 
-/** index 番目の部品の景色。index は負でもよい */
-export function sceneryAt(index: number): SceneryKind {
-  let rest = ((index % ROUTE_LENGTH) + ROUTE_LENGTH) % ROUTE_LENGTH;
-  for (const [kind, count] of ROUTE) {
-    if (rest < count) return kind;
-    rest -= count;
-  }
-  return 'town';
+interface Leg {
+  readonly kind: SceneryKind;
+  readonly count: number;
+  /** 駅なら、その名前。まわりの景色は kind のまま、ホームを重ねて置く */
+  readonly station?: string;
+}
+
+const leg = (kind: SceneryKind, count: number): Leg => ({ kind, count });
+const station = (kind: SceneryKind, name: string): Leg => ({ kind, count: STATION_PARTS, station: name });
+
+/** 景色の順番。最後まで行ったら最初に戻る。駅のすぐ先に踏切を置かない（止まっている間、鳴り続けるため） */
+const ROUTE: readonly Leg[] = [
+  leg('town', 6),
+  leg('crossing', 1),
+  leg('town', 3),
+  station('town', 'まちのえき'),
+  leg('field', 6),
+  leg('bridgeIn', 1),
+  leg('bridge', 4),
+  leg('bridgeOut', 1),
+  leg('forest', 3),
+  station('forest', 'もりのえき'),
+  leg('forest', 2),
+  leg('tunnelIn', 1),
+  leg('tunnel', 5),
+  leg('tunnelOut', 1),
+  leg('sea', 5),
+  station('sea', 'うみのえき'),
+  leg('sea', 7),
+  leg('tunnelIn', 1),
+  leg('tunnel', 2),
+  leg('tunnelOut', 1),
+  leg('forest', 3),
+  leg('field', 4),
+  station('field', 'たんぼのえき'),
+  leg('field', 5),
+  leg('crossing', 1),
+  leg('field', 3),
+  leg('town', 3),
+  station('town', 'はなのえき'),
+  leg('town', 4),
+];
+
+interface Spot {
+  readonly kind: SceneryKind;
+  /** 駅の何番目の部品か。駅でなければ null */
+  readonly platform: number | null;
+}
+
+const SPOTS: readonly Spot[] = ROUTE.flatMap(({ kind, count, station: name }) =>
+  Array.from({ length: count }, (_, i) => ({ kind, platform: name === undefined ? null : i })),
+);
+/** ひと回りの部品の数 */
+export const ROUTE_LENGTH = SPOTS.length;
+
+/** index 番目の部品。index は負でもよい */
+function spotAt(index: number): Spot {
+  return SPOTS[((index % ROUTE_LENGTH) + ROUTE_LENGTH) % ROUTE_LENGTH] ?? { kind: 'town', platform: null };
+}
+
+export const sceneryAt = (index: number): SceneryKind => spotAt(index).kind;
+
+/** その部品に重ねるホームの番号（0 〜 STATION_PARTS-1）。駅でなければ null */
+export const platformAt = (index: number): number | null => spotAt(index).platform;
+
+/** 駅の手前の端から、ぴったりの停止位置まで（m） */
+export const STOP_MARK = 84;
+
+interface Station {
+  readonly name: string;
+  /** 停止位置（ひと回りの中の距離。m） */
+  readonly mark: number;
+}
+
+const STATIONS: readonly Station[] = ROUTE.flatMap(({ station: name }, i) => {
+  if (name === undefined) return [];
+  const before = ROUTE.slice(0, i).reduce((sum, { count }) => sum + count, 0);
+  return [{ name, mark: before * CHUNK_LENGTH + STOP_MARK }];
+});
+/** ひと回りにある駅の数 */
+export const STATION_COUNT = STATIONS.length;
+
+/** number 番目の駅（0 から。ひと回りしても、番号は増え続ける） */
+export function stationAt(number: number): Station {
+  const lap = Math.floor(number / STATION_COUNT);
+  const found = STATIONS[number - lap * STATION_COUNT] ?? { name: '', mark: 0 };
+  return { name: found.name, mark: found.mark + lap * ROUTE_LENGTH * CHUNK_LENGTH };
 }
 
 /** トンネルの口の位置（入口・出口の部品の、手前の端から。m） */

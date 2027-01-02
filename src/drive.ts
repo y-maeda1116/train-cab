@@ -20,3 +20,15 @@ export function stepSpeed(speed: number, lever: number, dt: number): number {
   const next = speed + rate * dt;
   return diff > 0 ? Math.min(target, next) : Math.max(target, next);
 }
+
+/** いまの速さからレバーを「とまる」にしたとき、止まるまでに進む距離（m） */
+export function stoppingDistance(speed: number): number {
+  const dt = 0.05;
+  let distance = 0;
+  while (speed > 0) {
+    const next = stepSpeed(speed, 0, dt);
+    distance += ((speed + next) / 2) * dt;
+    speed = next;
+  }
+  return distance;
+}

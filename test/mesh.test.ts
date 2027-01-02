@@ -4,6 +4,7 @@ import { CHUNK_LENGTH } from '../src/course';
 import { buildGateArm, GATES, SIGNALS } from '../src/world/landmarks';
 import { buildScenery, buildTracks, SCENERY_KINDS } from '../src/world/pieces';
 import { buildTrack, OTHER_TRACK } from '../src/world/scenery';
+import { buildPlatforms } from '../src/world/station';
 import { buildSky } from '../src/world/sky';
 import { buildTrain } from '../src/world/train';
 
@@ -43,9 +44,12 @@ const inTrainSpace = ([x, y]: readonly [number, number, number]): boolean =>
   y > 0.05 && y < 5.3 && [0, OTHER_TRACK].some((center) => Math.abs(x - center) < 1.75);
 
 describe('景色の部品', () => {
-  const scenery = SCENERY_KINDS.flatMap((kind) =>
-    buildScenery(kind).map((builder, i) => [`${kind} ${i}`, builder.build()] as const),
-  );
+  const scenery = [
+    ...SCENERY_KINDS.flatMap((kind) =>
+      buildScenery(kind).map((builder, i) => [`${kind} ${i}`, builder.build()] as const),
+    ),
+    ...buildPlatforms().map((builder, i) => [`ホーム ${i}`, builder.build()] as const),
+  ];
   const pieces = [
     ...Object.entries(buildTracks()).map(([kind, builder]) => [`線路 ${kind}`, builder.build()] as const),
     ...scenery,

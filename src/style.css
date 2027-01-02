@@ -336,3 +336,294 @@ body {
     animation: none;
   }
 }
+
+[hidden] {
+  display: none !important;
+}
+
+/* モードを選ぶ画面 */
+.cab .home {
+  position: absolute;
+  top: max(1.1rem, calc(env(safe-area-inset-top) + 0.5rem));
+  left: max(1.2rem, calc(env(safe-area-inset-left) + 0.5rem));
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 50%;
+  background: #fffdf6e6;
+  box-shadow: 0 0 0 3px #59686f;
+}
+
+.home svg {
+  width: 62%;
+  height: 62%;
+  display: block;
+  margin: auto;
+}
+
+.menu {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(1rem, 5vmin, 3rem);
+  padding: 1rem;
+  background: #24455580;
+}
+
+.cab .sound {
+  z-index: 6;
+}
+
+.cab .choice {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: center;
+  padding: clamp(0.5rem, 2.2vmin, 1.1rem);
+  padding-bottom: clamp(0.7rem, 3vmin, 1.4rem);
+  width: min(38vw, 78vh, 26rem);
+  box-sizing: border-box;
+  border-radius: 1.8rem;
+  background: #fffdf6;
+  box-shadow:
+    0 0.5rem 0 #c9b98f,
+    0 0 0 4px #59686f;
+  font-weight: 700;
+  font-size: clamp(1.2rem, 6vmin, 2.4rem);
+  line-height: 1.1;
+}
+
+.cab .choice:active {
+  transform: translateY(0.3rem);
+}
+
+.choice svg {
+  display: block;
+  width: 100%;
+  border-radius: 1.2rem;
+}
+
+.star {
+  fill: #ffcf3f;
+  stroke: #e59a1f;
+  stroke-width: 5;
+  stroke-linejoin: round;
+}
+
+/* 次の駅までの道のり */
+.service {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.service p {
+  margin: 0;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.next {
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(100% - 10rem, 24rem);
+  padding: 0.45rem 0.9rem 0.6rem;
+  border-radius: 1rem;
+  background: #fffdf6e6;
+  font-size: clamp(0.95rem, 4.2vmin, 1.5rem);
+}
+
+.trip {
+  --progress: 0;
+  position: relative;
+  height: 0.9rem;
+  margin: 0.35rem 0.8rem 0;
+  background: linear-gradient(#b7a999, #b7a999) center / 100% 0.3rem no-repeat;
+}
+
+.trip-train,
+.trip-goal {
+  position: absolute;
+  top: 0;
+  width: 1.5rem;
+  height: 0.9rem;
+  margin-left: -0.75rem;
+  border-radius: 0.3rem;
+}
+
+.trip-train {
+  left: calc(100% * var(--progress));
+  z-index: 1;
+  background: linear-gradient(#3f8fd0 62%, #ffd35c 62%);
+}
+
+.trip-goal {
+  left: 100%;
+  background: #e58a5c;
+  clip-path: polygon(0 45%, 50% 0, 100% 45%, 100% 100%, 0 100%);
+}
+
+/* 駅に止まったときのカード */
+.arrival {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  /* 右のレバーに隠れないよう、横向きでは少し左へ寄せる */
+  transform: translate(-58%, -50%);
+  box-sizing: border-box;
+  width: min(25rem, 54%);
+  max-height: 100%;
+  padding: 0.5rem 0.7rem;
+  border-radius: 1.3rem;
+  background: #fffdf6;
+  box-shadow: 0 0 0 4px #59686f;
+  font-size: clamp(1.05rem, 5.4vmin, 2rem);
+  animation: pop 0.35s ease-out;
+}
+
+.arrival > svg {
+  display: block;
+  width: min(100%, 34vh * 200 / 112);
+  aspect-ratio: 200 / 112;
+  border-radius: 0.8rem;
+}
+
+.arrival-name {
+  font-size: 0.72em;
+}
+
+.stars {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  z-index: 1;
+}
+
+.stars svg {
+  width: clamp(2.4rem, 13vmin, 5rem);
+  transform: translateY(-50%);
+  animation: pop 0.6s ease-out backwards;
+}
+
+.stars svg:nth-child(2) {
+  animation-delay: 0.2s;
+  transform: translateY(-88%);
+}
+
+.stars svg:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+  70% {
+    scale: 1.08;
+  }
+}
+
+.leaf {
+  transition: transform 0.9s ease-in-out;
+}
+
+[data-phase='board'] .leaf.left,
+[data-phase='bell'] .leaf.left {
+  transform: translateX(-26px);
+}
+
+[data-phase='board'] .leaf.right,
+[data-phase='bell'] .leaf.right {
+  transform: translateX(26px);
+}
+
+.passenger {
+  transform: translate(172px, 72px);
+}
+
+.passenger.rabbit {
+  transform: translate(28px, 72px);
+}
+
+.passenger.chick {
+  transform: translate(148px, 72px);
+}
+
+[data-phase='board'] .passenger {
+  animation: board 1.5s 0.8s ease-in-out forwards;
+}
+
+[data-phase='board'] .passenger.rabbit {
+  animation-delay: 1.8s;
+}
+
+[data-phase='board'] .passenger.chick {
+  animation-delay: 2.8s;
+}
+
+[data-phase='bell'] .passenger,
+[data-phase='close'] .passenger {
+  opacity: 0;
+}
+
+@keyframes board {
+  70% {
+    transform: translate(100px, 68px);
+    opacity: 1;
+  }
+  to {
+    transform: translate(100px, 58px) scale(0.85);
+    opacity: 0;
+  }
+}
+
+/* 駅が近いとき、レバーを下げる合図を出す */
+.braking .hint {
+  bottom: 18%;
+  opacity: 1;
+  background: var(--stop);
+  rotate: 180deg;
+  animation: nudge 1.2s ease-in-out infinite;
+}
+
+@media (orientation: portrait) {
+  .menu {
+    flex-direction: column;
+  }
+
+  .cab .choice {
+    width: min(72vw, 36vh, 26rem);
+  }
+
+  .next {
+    top: 4.6rem;
+    width: calc(100% - 1.5rem);
+    max-width: 26rem;
+  }
+
+  .arrival {
+    top: 42%;
+    width: min(28rem, 88%);
+    transform: translate(-50%, -50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .braking .hint,
+  .arrival,
+  .stars svg {
+    animation: none;
+  }
+}

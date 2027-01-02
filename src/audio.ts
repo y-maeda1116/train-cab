@@ -1,5 +1,6 @@
 import type { Place } from './course';
 import { MAX_SPEED } from './drive';
+import type { Phase } from './station';
 
 /**
  * 音はすべてブラウザの中で作る（録音した音や、実在の鉄道のメロディは使わない）。
@@ -26,6 +27,20 @@ const PLACES: Record<Place, { roll: number; tone: number; clack: number }> = {
   open: { roll: 1, tone: 1, clack: 1 },
   bridge: { roll: 1.5, tone: 1.7, clack: 1.5 },
   tunnel: { roll: 1.7, tone: 0.8, clack: 1.2 },
+};
+
+/** [高さ（Hz）, 鳴らし始め（秒）, 長さ（秒）] */
+type Note = readonly [number, number, number];
+
+/** 駅で鳴らすふし。どれもこのあそびのために作ったもの */
+const TUNES: Record<'arrive' | 'perfect' | 'door' | 'bell', readonly Note[]> = {
+  arrive: [[587, 0, 0.5], [784, 0.18, 0.9]],
+  perfect: [[587, 0, 0.3], [784, 0.14, 0.3], [988, 0.28, 0.3], [1175, 0.42, 0.4], [1568, 0.6, 1.1]],
+  door: [[988, 0, 0.35], [740, 0.22, 0.6]],
+  bell: [
+    [659, 0, 0.5], [988, 0.2, 0.5], [880, 0.4, 0.5], [740, 0.8, 0.5], [659, 1, 0.5], [880, 1.2, 0.5],
+    [1109, 1.6, 0.5], [988, 1.8, 0.5], [740, 2, 0.5], [880, 2.4, 1.2],
+  ],
 };
 
 /** 音の速さ（m/s）。近づくと高く、遠ざかると低く聞こえるようにする */
@@ -112,6 +127,7 @@ export class TrainAudio {
   private graph: Graph | null = null;
   private unavailable = false;
   private muted: boolean;
+  private tune: GainNode | null = null;
   private horn: { gain: GainNode; startedAt: number; oscillators: readonly OscillatorNode[] } | null = null;
 
   constructor(muted: boolean) {
@@ -190,6 +206,59 @@ export class TrainAudio {
       oscillator.connect(gain).connect(master);
       oscillator.start(now);
       oscillator.stop(now + length);
+    }
+  }
+
+  /** 駅での段階に合わせて、チャイムやベルを鳴らす */
+  announce(phase: Phase, perfect: boolean): void {
+    switch (phase) {
+      case 'arrive':
+        this.play(perfect ? TUNES.perfect : TUNES.arrive);
+        break;
+      case 'board':
+      case 'close':
+        this.play(TUNES.door);
+        this.hiss();
+        break;
+      case 'bell':
+        this.play(TUNES.bell);
+        break;
+      case 'run':
+        break;
+    }
+  }
+
+  /** 鳴っているふしを止める */
+  hush(): void {
+    if (!this.graph || !this.tune) return;
+    this.tune.gain.setTargetAtTime(0, this.graph.context.currentTime, 0.04);
+    this.tune = null;
+  }
+
+  private play(notes: readonly Note[]): void {
+    const graph = this.graph;
+    if (!graph || graph.context.state !== 'running') return;
+    this.hush();
+    const { context, master } = graph;
+    const now = context.currentTime + 0.03;
+    const tune = context.createGain();
+    tune.gain.value = 0.75;
+    tune.connect(master);
+    this.tune = tune;
+    for (const [frequency, at, length] of notes) {
+      // 鉄琴のような、やわらかい音
+      for (const [multiple, level] of [[1, 1], [4, 0.12]] as const) {
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        oscillator.type = multiple === 1 ? 'triangle' : 'sine';
+        oscillator.frequency.value = frequency * multiple;
+        gain.gain.setValueAtTime(0, now + at);
+        gain.gain.linearRampToValueAtTime(level, now + at + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + at + length / (multiple === 1 ? 1 : 2));
+        oscillator.connect(gain).connect(tune);
+        oscillator.start(now + at);
+        oscillator.stop(now + at + length + 0.05);
+      }
     }
   }
 

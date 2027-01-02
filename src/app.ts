@@ -2,14 +2,22 @@ import { jointsCrossed, TrainAudio } from './audio';
 import { bindHold, bindLever, suppressGestures } from './controls';
 import { CHUNK_LENGTH, curvature, placeAt } from './course';
 import { bellVolume, quietCrossing, ROAD, stepCrossing } from './crossing';
+import { el } from './dom';
 import { MAX_SPEED, stepSpeed } from './drive';
+import { homeIcon, hornIcon, meterFace, soundIcon } from './icons';
+import { createMenu, type Mode } from './menu';
 import { initialQuality, qualityScale, stepQuality } from './quality';
 import { Scene } from './scene';
+import { firstService, leverLimit, shouldBrake, stepService } from './station';
+import { createStationView } from './station-view';
 import { load, save } from './storage';
 import { initialTraffic, passingVolume, stepTraffic } from './traffic';
 
 const MUTED_KEY = 'muted';
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
+
+/** それぞれのモードを始める場所（m）。えきにとまるモードは、最初の駅がすぐ来る所から始める */
+const START: Record<Mode, number> = { drive: 0, station: 150 };
 
 /** 1 コマで進める時間の上限（秒）。引っかかったあとに、景色が飛ばないようにする */
 const MAX_STEP = 0.1;
@@ -17,60 +25,6 @@ const MAX_STEP = 0.1;
 const SETTLE_MS = 1500;
 /** 細かい画面の端末でも、これ以上は細かく描かない */
 const MAX_PIXEL_RATIO = 2;
-
-const SVG = 'http://www.w3.org/2000/svg';
-
-/** 要素を作る。文字は textContent で入れる */
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  attributes: Record<string, string> = {},
-  children: readonly (Node | string)[] = [],
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = className;
-  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
-  node.append(...children);
-  return node;
-}
-
-function svg(viewBox: string, shapes: readonly (readonly [string, Record<string, string>])[]): SVGSVGElement {
-  const root = document.createElementNS(SVG, 'svg');
-  root.setAttribute('viewBox', viewBox);
-  root.setAttribute('aria-hidden', 'true');
-  for (const [tag, attributes] of shapes) {
-    const shape = document.createElementNS(SVG, tag);
-    for (const [name, value] of Object.entries(attributes)) shape.setAttribute(name, value);
-    root.append(shape);
-  }
-  return root;
-}
-
-const hornIcon = () =>
-  svg('0 6 70 48', [
-    // ゴムの玉がついたラッパ。音を消すボタン（スピーカー）と見分けがつく形にする
-    ['circle', { class: 'bulb', cx: '13', cy: '40', r: '10' }],
-    ['path', { class: 'fill', d: 'M21 36L40 29L48 14L56 45L43 38L24 43z' }],
-    ['path', { class: 'line', d: 'M56 12l4-5M60 22l5-2' }],
-  ]);
-
-const soundIcon = () =>
-  svg('0 0 64 64', [
-    ['path', { class: 'fill', d: 'M8 24h11l15-13v42L19 40H8z' }],
-    ['path', { class: 'line on', d: 'M43 23q7 9 0 18M50 15q14 17 0 34' }],
-    ['path', { class: 'line off', d: 'M43 24l16 16M59 24L43 40' }],
-  ]);
-
-const ARC = 'M14 62A42 42 0 0 1 98 62';
-const meterFace = () =>
-  svg('0 0 112 74', [
-    ['path', { class: 'dial', d: 'M4 70a52 52 0 0 1 104 0z' }],
-    ['path', { class: 'zone slow', d: ARC, pathLength: '100' }],
-    ['path', { class: 'zone middle', d: ARC, pathLength: '100' }],
-    ['path', { class: 'zone fast', d: ARC, pathLength: '100' }],
-    ['path', { class: 'needle', d: 'M52 62L56 24L60 62z' }],
-    ['circle', { class: 'hub', cx: '56', cy: '62', r: '7' }],
-  ]);
 
 export function mountApp(root: HTMLElement): void {
   let muted = load<boolean>(MUTED_KEY, isBoolean, false);
@@ -101,10 +55,13 @@ export function mountApp(root: HTMLElement): void {
     [el('span', 'go', {}, ['すすむ']), el('span', 'stop', {}, ['とまる']), el('div', 'hint'), knob],
   );
   const sound = el('button', 'sound', { type: 'button' }, [soundIcon()]);
+  const home = el('button', 'home', { type: 'button', 'aria-label': 'はじめに もどる' }, [homeIcon()]);
   const desk = el('div', 'desk', {}, [horn, meter, slot]);
+  const stationView = createStationView();
   const app = el('main', 'cab', { 'aria-label': 'でんしゃの うんてんせき' }, [
-    el('div', 'window', {}, [canvas]),
+    el('div', 'window', {}, [canvas, stationView.root]),
     desk,
+    home,
     sound,
   ]);
   root.replaceChildren(app);
@@ -113,9 +70,7 @@ export function mountApp(root: HTMLElement): void {
   const lever = bindLever(slot, (value) => {
     slot.style.setProperty('--lever', String(value));
     slot.setAttribute('aria-valuenow', String(Math.round(value * 100)));
-    app.classList.toggle('waiting', value === 0);
   });
-  app.classList.add('waiting');
 
   bindHold(horn, (held) => {
     horn.classList.toggle('held', held);
@@ -170,9 +125,12 @@ export function mountApp(root: HTMLElement): void {
     scene = new Scene(gl);
   });
 
+  /** null は、モードを選んでいる間 */
+  let mode: Mode | null = null;
   let speed = 0;
   let distance = 0;
   let heading = 0;
+  let service = firstService;
   let crossing = quietCrossing;
   let traffic = initialTraffic;
   let dark = 0;
@@ -189,6 +147,39 @@ export function mountApp(root: HTMLElement): void {
     meter.setAttribute('aria-valuenow', String(Math.round(percent)));
   };
 
+  /** はじめの場所に戻して、選んだモードを始める。null ならモードを選ぶ画面に戻る */
+  const begin = (next: Mode | null) => {
+    mode = next;
+    speed = 0;
+    distance = START[next ?? 'drive'];
+    heading = 0;
+    crossing = quietCrossing;
+    traffic = initialTraffic;
+    service = firstService;
+    lever.reset();
+    audio.hush();
+    menu.show(next === null);
+    desk.inert = next === null;
+    home.hidden = next === null;
+    stationView.start(next === 'station' ? service : null, distance);
+  };
+  const menu = createMenu(begin);
+  app.append(menu.root);
+  home.addEventListener('click', () => begin(null));
+  begin(null);
+
+  /** えきにとまるモードを、1 コマ進める */
+  const serve = (dt: number) => {
+    const { service: next, entered } = stepService(service, distance, speed, dt);
+    service = next;
+    if (entered === 'arrive') lever.reset();
+    if (entered !== null) {
+      audio.announce(entered, service.perfect);
+      stationView.enter(service, distance);
+    }
+    stationView.move(distance);
+  };
+
   const frame = (now: number) => {
     requestAnimationFrame(frame);
     const elapsed = last === null ? 0 : now - last;
@@ -203,7 +194,8 @@ export function mountApp(root: HTMLElement): void {
 
     const dt = Math.min(MAX_STEP, elapsed / 1000);
     const before = speed;
-    speed = stepSpeed(speed, lever.value, dt);
+    const limit = mode === null ? 0 : mode === 'station' ? leverLimit(service, distance) : 1;
+    speed = stepSpeed(speed, Math.min(lever.value, limit), dt);
     const moved = ((before + speed) / 2) * dt;
     heading += curvature(distance + moved / 2) * moved;
     const joints = jointsCrossed(distance, distance + moved);
@@ -230,6 +222,9 @@ export function mountApp(root: HTMLElement): void {
       passing: passingVolume(traffic.train),
     });
     if (before > 0 && speed === 0) audio.hiss();
+    if (mode === 'station') serve(dt);
+    app.classList.toggle('waiting', limit > 0 && lever.value === 0);
+    app.classList.toggle('braking', mode === 'station' && lever.value > 0 && shouldBrake(service, distance, speed));
     showSpeed();
 
     const sway = still.matches ? 0 : Math.sin(distance / 9) * 0.025 * (speed / MAX_SPEED);
