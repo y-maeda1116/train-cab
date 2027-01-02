@@ -10,11 +10,14 @@ export const hornIcon = () =>
     ['path', { class: 'line', d: 'M56 12l4-5M60 22l5-2' }],
   ]);
 
-export const soundIcon = () =>
-  svg('0 0 64 64', [
-    ['path', { class: 'fill', d: 'M8 24h11l15-13v42L19 40H8z' }],
-    ['path', { class: 'line on', d: 'M43 23q7 9 0 18M50 15q14 17 0 34' }],
-    ['path', { class: 'line off', d: 'M43 24l16 16M59 24L43 40' }],
+const WAVES = ['M39 26q5 6 0 12', 'M46 20q10 12 0 24', 'M53 14q15 18 0 36'];
+/** スピーカー。波の数（1〜3）が音の大きさで、0 はばつ印 */
+export const soundIcon = (level: number) =>
+  svg('0 0 68 64', [
+    ['path', { class: 'fill', d: 'M5 24h10l15-13v42L15 40H5z' }],
+    level === 0
+      ? ['path', { class: 'line off', d: 'M41 24l16 16M57 24L41 40' }]
+      : ['path', { class: 'line', d: WAVES.slice(0, level).join('') }],
   ]);
 
 const ARC = 'M14 62A42 42 0 0 1 98 62';

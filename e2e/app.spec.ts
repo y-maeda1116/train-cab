@@ -14,7 +14,7 @@ test.use({ hasTouch: true, isMobile: true, viewport: SCREENS['スマホ 横'] })
 const lever = (page: Page): Locator => page.getByRole('slider', { name: 'レバー' });
 const horn = (page: Page): Locator => page.getByRole('button', { name: 'けいてき' });
 const home = (page: Page): Locator => page.getByRole('button', { name: 'はじめに もどる' });
-const sound = (page: Page): Locator => page.getByRole('button', { name: 'おとを けす' });
+const sound = (page: Page): Locator => page.getByRole('button', { name: 'おとの おおきさ' });
 
 const speed = async (page: Page): Promise<number> =>
   Number(await page.getByRole('meter', { name: 'はやさ' }).getAttribute('aria-valuenow'));
@@ -64,6 +64,22 @@ for (const [name, viewport] of Object.entries(SCREENS)) {
             a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
           expect(apart).toBe(true);
         }
+      }
+    });
+
+    test('音の大きさのボタンが大きく、画面からはみ出さず、重ならない', async ({ page }) => {
+      await open(page);
+      await sound(page).tap();
+      const levels = page.getByRole('group', { name: 'おとの おおきさ' }).getByRole('button');
+      await expect(levels).toHaveCount(4);
+      let right = 0;
+      for (const level of await levels.all()) {
+        const box = await boxOf(level);
+        expect(box.x).toBeGreaterThanOrEqual(right);
+        right = box.x + box.width;
+        expect(right).toBeLessThanOrEqual(viewport.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(48);
       }
     });
 
@@ -179,7 +195,8 @@ test('エラーと CSP 違反が無く、外部と通信しない', async ({ pag
   await tapLever(page, 0.9);
   await horn(page).tap();
   await sound(page).tap();
-  await expect(page.getByRole('button', { name: 'おとを だす' })).toBeVisible();
+  await page.getByRole('button', { name: 'おとを けす' }).tap();
+  await expect(page.getByRole('button', { name: 'おとを けす' })).toBeHidden();
   await expect.poll(() => speed(page)).toBeGreaterThan(10);
 
   expect(errors).toEqual([]);

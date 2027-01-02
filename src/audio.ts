@@ -1,6 +1,7 @@
 import type { Place } from './course';
 import { MAX_SPEED } from './drive';
 import type { Phase } from './station';
+import type { Volume } from './volume';
 
 /**
  * 音はすべてブラウザの中で作る（録音した音や、実在の鉄道のメロディは使わない）。
@@ -9,8 +10,23 @@ import type { Phase } from './station';
 
 /** レールのつなぎ目の間隔（m） */
 const JOINT_SPACING = 25;
-/** 全体の音の大きさ。耳の近くで鳴らしても、うるさすぎず、割れない大きさにする */
-const VOLUME = 0.5;
+/** 音を混ぜるときの大きさ */
+const MIX = 0.5;
+/** 選んだ音の大きさごとの倍率。「おおきい」でも、耳の近くでうるさすぎない大きさにとどめる */
+const LOUDNESS: Record<Volume, number> = { 0: 0, 1: 0.35, 2: 1, 3: 1.7 };
+/** これより大きい波は、割れないように丸める */
+const KNEE = 0.75;
+const CEILING = 0.95;
+/** 丸める前の波の、いちばん大きい高さの見込み */
+const HEADROOM = 4;
+
+/** 大きすぎる波を、なめらかに CEILING の中へ収める */
+export function soften(value: number): number {
+  const size = Math.abs(value);
+  if (size <= KNEE) return value;
+  const room = CEILING - KNEE;
+  return Math.sign(value) * (KNEE + room * Math.tanh((size - KNEE) / room));
+}
 /** 1 両の中の車輪の位置（m）。つなぎ目を「ガタン、ゴトン」と越える */
 const WHEELS = [0, 2.1, 13.8, 15.9] as const;
 /** 警笛のいちばん短い長さ・長い長さ（秒）。押しっぱなしでも鳴り続けない */
@@ -33,10 +49,11 @@ const PLACES: Record<Place, { roll: number; tone: number; clack: number }> = {
 type Note = readonly [number, number, number];
 
 /** 駅で鳴らすふし。どれもこのあそびのために作ったもの */
-const TUNES: Record<'arrive' | 'perfect' | 'door' | 'bell', readonly Note[]> = {
+const TUNES: Record<'arrive' | 'perfect' | 'door' | 'bell' | 'sample', readonly Note[]> = {
   arrive: [[587, 0, 0.5], [784, 0.18, 0.9]],
   perfect: [[587, 0, 0.3], [784, 0.14, 0.3], [988, 0.28, 0.3], [1175, 0.42, 0.4], [1568, 0.6, 1.1]],
   door: [[988, 0, 0.35], [740, 0.22, 0.6]],
+  sample: [[784, 0, 0.5]],
   bell: [
     [659, 0, 0.5], [988, 0.2, 0.5], [880, 0.4, 0.5], [740, 0.8, 0.5], [659, 1, 0.5], [880, 1.2, 0.5],
     [1109, 1.6, 0.5], [988, 1.8, 0.5], [740, 2, 0.5], [880, 2.4, 1.2],
@@ -60,6 +77,8 @@ export interface Running {
 interface Graph {
   readonly context: AudioContext;
   readonly master: GainNode;
+  /** 選んだ音の大きさをかける所 */
+  readonly output: GainNode;
   readonly noise: AudioBuffer;
   readonly motor: readonly OscillatorNode[];
   readonly motorGain: GainNode;
@@ -84,8 +103,13 @@ function createGraph(): Graph {
   const limiter = context.createDynamicsCompressor();
   limiter.threshold.value = -14;
   limiter.ratio.value = 8;
-  limiter.connect(context.destination);
+  const output = context.createGain();
+  const softener = context.createWaveShaper();
+  const steps = 2048;
+  softener.curve = Float32Array.from({ length: steps * 2 + 1 }, (_, i) => soften((i / steps - 1) * HEADROOM));
+  limiter.connect(output).connect(softener).connect(context.destination);
   const master = context.createGain();
+  master.gain.value = MIX;
   master.connect(limiter);
 
   const motorGain = context.createGain();
@@ -120,19 +144,16 @@ function createGraph(): Graph {
   roll.connect(passFilter).connect(passGain).connect(master);
   roll.start();
 
-  return { context, master, noise, motor, motorGain, rollFilter, rollGain, passGain };
+  return { context, master, output, noise, motor, motorGain, rollFilter, rollGain, passGain };
 }
 
 export class TrainAudio {
   private graph: Graph | null = null;
   private unavailable = false;
-  private muted: boolean;
   private tune: GainNode | null = null;
   private horn: { gain: GainNode; startedAt: number; oscillators: readonly OscillatorNode[] } | null = null;
 
-  constructor(muted: boolean) {
-    this.muted = muted;
-  }
+  constructor(private volume: Volume) {}
 
   /** 画面を触ったときに呼ぶ。何度呼んでもよい */
   unlock(): void {
@@ -140,7 +161,7 @@ export class TrainAudio {
     if (!this.graph) {
       try {
         this.graph = createGraph();
-        this.graph.master.gain.value = this.muted ? 0 : VOLUME;
+        this.graph.output.gain.value = LOUDNESS[this.volume] / HEADROOM;
       } catch (err) {
         // 音が出せない端末でも、あそべるようにする
         this.unavailable = true;
@@ -161,11 +182,16 @@ export class TrainAudio {
     void this.graph?.context.resume().catch(() => undefined);
   }
 
-  setMuted(muted: boolean): void {
-    this.muted = muted;
+  setVolume(volume: Volume): void {
+    this.volume = volume;
     if (!this.graph) return;
-    const { context, master } = this.graph;
-    master.gain.setTargetAtTime(muted ? 0 : VOLUME, context.currentTime, 0.02);
+    const { context, output } = this.graph;
+    output.gain.setTargetAtTime(LOUDNESS[volume] / HEADROOM, context.currentTime, 0.02);
+  }
+
+  /** 選んだ音の大きさが分かるように、短く鳴らす。駅のふしは止めない */
+  sample(): void {
+    this.ring(TUNES.sample);
   }
 
   /** 速さと場所に合わせて、走る音を変える */
@@ -236,15 +262,18 @@ export class TrainAudio {
   }
 
   private play(notes: readonly Note[]): void {
-    const graph = this.graph;
-    if (!graph || graph.context.state !== 'running') return;
     this.hush();
+    this.tune = this.ring(notes);
+  }
+
+  private ring(notes: readonly Note[]): GainNode | null {
+    const graph = this.graph;
+    if (!graph || graph.context.state !== 'running') return null;
     const { context, master } = graph;
     const now = context.currentTime + 0.03;
     const tune = context.createGain();
     tune.gain.value = 0.75;
     tune.connect(master);
-    this.tune = tune;
     for (const [frequency, at, length] of notes) {
       // 鉄琴のような、やわらかい音
       for (const [multiple, level] of [[1, 1], [4, 0.12]] as const) {
@@ -260,6 +289,7 @@ export class TrainAudio {
         oscillator.stop(now + at + length + 0.05);
       }
     }
+    return tune;
   }
 
   /** 止まったときの「ぷしゅー」 */

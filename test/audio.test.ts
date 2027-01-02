@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { jointsCrossed, TrainAudio } from '../src/audio';
+import { jointsCrossed, soften, TrainAudio } from '../src/audio';
 
 describe('jointsCrossed', () => {
   it('25m ごとのつなぎ目を、越えた数だけ数える', () => {
@@ -10,10 +10,23 @@ describe('jointsCrossed', () => {
   });
 });
 
+describe('soften', () => {
+  it('ふつうの波は変えず、大きすぎる波は割れない高さに収める', () => {
+    expect(soften(0.5)).toBe(0.5);
+    expect(soften(-0.7)).toBe(-0.7);
+    for (const value of [0.8, 1, 2, 4]) {
+      expect(soften(value)).toBeLessThanOrEqual(0.95);
+      expect(soften(value)).toBeGreaterThan(0.75);
+      expect(soften(-value)).toBe(-soften(value));
+    }
+    expect(soften(1)).toBeGreaterThan(soften(0.8));
+  });
+});
+
 describe('TrainAudio', () => {
   it('音を出せない端末でも、例外を出さない', () => {
     // jsdom には AudioContext がない
-    const audio = new TrainAudio(false);
+    const audio = new TrainAudio(2);
     expect(() => {
       audio.unlock();
       audio.hornDown();
@@ -23,7 +36,8 @@ describe('TrainAudio', () => {
       audio.hiss();
       audio.announce('bell', false);
       audio.hush();
-      audio.setMuted(true);
+      audio.setVolume(3);
+      audio.sample();
       audio.suspend();
       audio.resume();
     }).not.toThrow();
