@@ -19,7 +19,8 @@ const sound = (page: Page): Locator => page.getByRole('button', { name: 'おと�
 const speed = async (page: Page): Promise<number> =>
   Number(await page.getByRole('meter', { name: 'はやさ' }).getAttribute('aria-valuenow'));
 
-type Mode = 'うんてん' | 'えきに とまる';
+const MODES = ['うんてん', 'えきに とまる', 'てんすう'] as const;
+type Mode = (typeof MODES)[number];
 
 /** 開いて、モードを選ぶ */
 async function open(page: Page, mode: Mode = 'うんてん'): Promise<void> {
@@ -27,7 +28,18 @@ async function open(page: Page, mode: Mode = 'うんてん'): Promise<void> {
   await page.getByRole('button', { name: mode }).tap();
 }
 
-async function boxOf(target: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** 2 つの四角が重なっていないか */
+const isApart = (a: Box, b: Box): boolean =>
+  a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+
+async function boxOf(target: Locator): Promise<Box> {
   const box = await target.boundingBox();
   if (!box) throw new Error('画面に出ていません');
   return box;
@@ -60,24 +72,24 @@ for (const [name, viewport] of Object.entries(SCREENS)) {
       }
       for (const [i, a] of boxes.entries()) {
         for (const b of boxes.slice(i + 1)) {
-          const apart =
-            a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
-          expect(apart).toBe(true);
+          expect(isApart(a, b)).toBe(true);
         }
       }
     });
 
     test('モードを選ぶボタンが大きく、画面からはみ出さず、重ならない', async ({ page }) => {
       await page.goto('./');
-      const first = await boxOf(page.getByRole('button', { name: 'うんてん' }));
-      const second = await boxOf(page.getByRole('button', { name: 'えきに とまる' }));
-      for (const box of [first, second]) {
+      const boxes = await Promise.all(MODES.map((mode) => boxOf(page.getByRole('button', { name: mode }))));
+      for (const box of boxes) {
         expect(Math.min(box.x, box.y)).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
         expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
         expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(110);
       }
-      expect(first.x + first.width <= second.x || first.y + first.height <= second.y).toBe(true);
+      const all = [...boxes, await boxOf(sound(page))];
+      for (const [i, a] of all.entries()) {
+        for (const b of all.slice(i + 1)) expect(isApart(a, b)).toBe(true);
+      }
     });
 
     test('レバーを触ると走り出し、もう一度押すと止まる', async ({ page }) => {
@@ -214,6 +226,14 @@ test('えきにとまる: レバーを上げたままでも駅に着き、ドア
   await expect(page.getByText('つぎは もりのえき')).toBeVisible({ timeout: 30_000 });
   await tapLever(page, 0.95);
   await expect.poll(() => speed(page)).toBeGreaterThan(5);
+});
+
+test('てんすう: 駅に止まると点がつく', async ({ page }) => {
+  test.setTimeout(150_000);
+  await open(page, 'てんすう');
+  await expect(page.getByText('0てん', { exact: true })).toBeVisible();
+  await tapLever(page, 0.95);
+  await expect(page.locator('.gained')).toHaveText(/^[1-9]\d?0てん$|^100てん$/, { timeout: 90_000 });
 });
 
 test('はじめに戻って、別のモードを選べる', async ({ page }) => {

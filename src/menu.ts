@@ -1,7 +1,8 @@
 import { el } from './dom';
-import { driveIcon, stationIcon } from './icons';
+import { driveIcon, scoreIcon, stationIcon } from './icons';
 
-export type Mode = 'drive' | 'station';
+/** station と score は同じように駅に止まる。score は、止まった所で点がつく */
+export type Mode = 'drive' | 'station' | 'score';
 
 export interface Menu {
   readonly root: HTMLElement;
@@ -13,6 +14,7 @@ export function createMenu(onSelect: (mode: Mode) => void): Menu {
   const choices = [
     ['drive', 'うんてん', driveIcon()],
     ['station', 'えきに とまる', stationIcon()],
+    ['score', 'てんすう', scoreIcon()],
   ] as const;
   const root = el(
     'div',
