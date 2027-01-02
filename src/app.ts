@@ -4,17 +4,14 @@ import { CHUNK_LENGTH, curvature, placeAt } from './course';
 import { bellVolume, quietCrossing, ROAD, stepCrossing } from './crossing';
 import { el } from './dom';
 import { MAX_SPEED, stepSpeed } from './drive';
-import { homeIcon, hornIcon, meterFace, soundIcon } from './icons';
+import { homeIcon, hornIcon, meterFace } from './icons';
 import { createMenu, type Mode } from './menu';
 import { initialQuality, qualityScale, stepQuality } from './quality';
 import { Scene } from './scene';
 import { firstService, leverLimit, shouldBrake, stepService } from './station';
 import { createStationView } from './station-view';
-import { load, save } from './storage';
 import { initialTraffic, passingVolume, stepTraffic } from './traffic';
-
-const MUTED_KEY = 'muted';
-const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
+import { createVolumeControl, loadVolume } from './volume';
 
 /** それぞれのモードを始める場所（m）。えきにとまるモードは、最初の駅がすぐ来る所から始める */
 const START: Record<Mode, number> = { drive: 0, station: 150 };
@@ -27,8 +24,8 @@ const SETTLE_MS = 1500;
 const MAX_PIXEL_RATIO = 2;
 
 export function mountApp(root: HTMLElement): void {
-  let muted = load<boolean>(MUTED_KEY, isBoolean, false);
-  const audio = new TrainAudio(muted);
+  const volume = loadVolume();
+  const audio = new TrainAudio(volume);
 
   const canvas = el('canvas', 'view', { 'aria-hidden': 'true' });
   const horn = el('button', 'horn', { type: 'button', 'aria-label': 'けいてき' }, [hornIcon()]);
@@ -54,7 +51,6 @@ export function mountApp(root: HTMLElement): void {
     },
     [el('span', 'go', {}, ['すすむ']), el('span', 'stop', {}, ['とまる']), el('div', 'hint'), knob],
   );
-  const sound = el('button', 'sound', { type: 'button' }, [soundIcon()]);
   const home = el('button', 'home', { type: 'button', 'aria-label': 'はじめに もどる' }, [homeIcon()]);
   const desk = el('div', 'desk', {}, [horn, meter, slot]);
   const stationView = createStationView();
@@ -62,7 +58,10 @@ export function mountApp(root: HTMLElement): void {
     el('div', 'window', {}, [canvas, stationView.root]),
     desk,
     home,
-    sound,
+    createVolumeControl(volume, (next) => {
+      audio.setVolume(next);
+      audio.sample();
+    }),
   ]);
   root.replaceChildren(app);
   suppressGestures(app);
@@ -80,19 +79,6 @@ export function mountApp(root: HTMLElement): void {
     } else {
       audio.hornUp();
     }
-  });
-
-  const showMuted = () => {
-    sound.classList.toggle('muted', muted);
-    sound.setAttribute('aria-label', muted ? 'おとを だす' : 'おとを けす');
-  };
-  showMuted();
-  sound.addEventListener('click', () => {
-    muted = !muted;
-    audio.setMuted(muted);
-    showMuted();
-    // 保存できなくても、この回のあそびには影響しない
-    if (!save(MUTED_KEY, muted)) console.warn('音の設定を保存できませんでした');
   });
 
   // 指を下ろしたときに鳴らせる端末と、離したときに鳴らせる端末がある
